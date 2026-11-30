@@ -2748,6 +2748,15 @@ pub struct AskBookSource {
 }
 
 #[derive(Debug, Clone)]
+pub struct AskBookRecord {
+    pub id: i64,
+    pub question: String,
+    pub answer: String,
+    pub sources: Vec<AskBookSource>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone)]
 pub struct AskBookEvent {
     /// "searching" | "thinking" | "answering" | "done"
     pub phase: String,
@@ -3459,6 +3468,30 @@ pub fn ask_book(
         return Err("模型未生成有效回答，请重试".into());
     }
 
+    let created_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let sources_json = Value::Array(
+        sources
+            .iter()
+            .map(|s| {
+                json!({
+                    "chapter": s.chapter,
+                    "title": s.title,
+                    "start": s.start,
+                    "snippet": s.snippet,
+                })
+            })
+            .collect(),
+    )
+    .to_string();
+    if let Ok(guard) = book::store().lock() {
+        if let Some(store) = guard.as_ref() {
+            let _ = store.save_ask_record(book_id, &question, &final_answer, &sources_json, created_at);
+        }
+    }
+
     let _ = sink.add(AskBookEvent {
         phase: "done".into(),
         delta: String::new(),
@@ -3466,6 +3499,51 @@ pub fn ask_book(
         sources,
     });
     Ok(())
+}
+
+fn parse_ask_sources(raw: &str) -> Vec<AskBookSource> {
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
+        return Vec::new();
+    };
+    items
+        .into_iter()
+        .filter_map(|v| {
+            let chapter = v.get("chapter")?.as_u64()? as u32;
+            let title = v.get("title").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            let start = v.get("start").and_then(|x| x.as_i64()).unwrap_or(0);
+            let snippet = v.get("snippet").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            Some(AskBookSource {
+                chapter,
+                title,
+                start,
+                snippet,
+            })
+        })
+        .collect()
+}
+
+/// Saved single-question 「问问挚阅」 conversations for a book, newest first.
+pub fn list_ask_history(book_id: i64) -> Result<Vec<AskBookRecord>, String> {
+    let guard = book::store().lock().unwrap();
+    let store = guard.as_ref().ok_or("数据库未初始化")?;
+    let rows = store.list_ask_records(book_id).map_err(|e| format!("{e}"))?;
+    Ok(rows
+        .into_iter()
+        .map(|r| AskBookRecord {
+            id: r.id,
+            question: r.question,
+            answer: r.answer,
+            sources: parse_ask_sources(&r.sources_json),
+            created_at: r.created_at,
+        })
+        .collect())
+}
+
+/// Delete one saved 「问问挚阅」 conversation record.
+pub fn delete_ask_history(id: i64) -> Result<(), String> {
+    let guard = book::store().lock().unwrap();
+    let store = guard.as_ref().ok_or("数据库未初始化")?;
+    store.delete_ask_record(id).map_err(|e| format!("{e}"))
 }
 
 #[cfg(test)]

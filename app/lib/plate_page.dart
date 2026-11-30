@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart' hide Text;
 
 import 'analysis_run_card.dart';
@@ -10,20 +12,24 @@ import 'src/rust/api/image.dart';
 import 'theme.dart';
 
 /// 章间立绘: the reader picks how far apart and presses 生成; the pictures are
-/// drawn once, in the background queue, and shown between chapters. What they
-/// show is for the reader to find there, so this page says how many there are
-/// and nothing about them.
+/// drawn once, in the background queue, and shown between chapters. All drawn
+/// plates are also collected below the generator card with their subject and
+/// placement chapter.
 class PlatePage extends StatefulWidget {
   const PlatePage({
     super.key,
     required this.book,
     required this.reader,
     required this.settings,
+    this.chapters = const [],
+    this.onOpenChapter,
   });
 
   final ShelfItem book;
   final ReaderState reader;
   final ReadingSettings settings;
+  final List<ChapterInfo> chapters;
+  final Future<void> Function(int? chapter, int? offset)? onOpenChapter;
 
   static const choices = [5, 10, 20, 50];
 
@@ -33,14 +39,14 @@ class PlatePage extends StatefulWidget {
 
 class _PlatePageState extends State<PlatePage> {
   late int _every = widget.reader.plateEveryFor(widget.book.id) ?? 10;
-  int _drawn = 0;
+  List<PlateItem> _plates = const [];
   int _seen = -1;
 
   @override
   void initState() {
     super.initState();
     widget.reader.addListener(_onReader);
-    _count();
+    _loadPlates();
   }
 
   @override
@@ -49,19 +55,34 @@ class _PlatePageState extends State<PlatePage> {
     super.dispose();
   }
 
-  /// Count again as each picture lands, and when a job ends.
+  /// Refresh the gallery as each picture lands, and when a job ends.
   void _onReader() {
     final done = widget.reader.plateProgress?.done ?? -1;
     if (done != _seen) {
       _seen = done;
-      _count();
+      _loadPlates();
     }
   }
 
-  Future<void> _count() async {
-    // Every plate there is, whatever spacing drew it.
-    final n = await platesDrawn(bookId: widget.book.id, every: 1);
-    if (mounted) setState(() => _drawn = n);
+  Future<void> _loadPlates() async {
+    final items = await listPlates(bookId: widget.book.id);
+    if (mounted) setState(() => _plates = items);
+  }
+
+  String _chapterPlacement(int chapterIndex) {
+    final numLabel = '第 ${chapterIndex + 1} 章末';
+    if (chapterIndex >= 0 && chapterIndex < widget.chapters.length) {
+      final title = widget.chapters[chapterIndex].title.trim();
+      if (title.isNotEmpty) {
+        return '$numLabel · $title';
+      }
+    }
+    return numLabel;
+  }
+
+  String _subjectLabel(PlateItem item) {
+    final s = item.subject?.trim();
+    return (s == null || s.isEmpty) ? '未标注' : s;
   }
 
   Future<void> _clear() async {
@@ -85,7 +106,101 @@ class _PlatePageState extends State<PlatePage> {
     );
     if (ok != true) return;
     await widget.reader.deletePlatesFor(widget.book.id);
-    await _count();
+    await _loadPlates();
+  }
+
+  Future<void> _showPlateLarge(PlateItem item) async {
+    final t = widget.settings.theme;
+    final subject = _subjectLabel(item);
+    final placement = _chapterPlacement(item.chapter);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        backgroundColor: t.raisedSurface,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ClipRRect(
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(16),
+                ),
+                child: AspectRatio(
+                  aspectRatio: 2 / 3,
+                  child: InteractiveViewer(
+                    minScale: 1,
+                    maxScale: 3,
+                    child: Image.file(
+                      File(item.path),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Center(
+                        child: Icon(
+                          Icons.broken_image_outlined,
+                          color: t.muted,
+                          size: 36,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '主体：$subject',
+                      translate: false,
+                      style: TextStyle(
+                        color: t.text,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      placement,
+                      translate: false,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: t.muted,
+                        fontSize: 12.5,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (widget.onOpenChapter != null)
+                          TextButton.icon(
+                            onPressed: () {
+                              Navigator.pop(dialogContext);
+                              widget.onOpenChapter!(item.chapter, null);
+                            },
+                            icon: const Icon(Icons.menu_book_outlined, size: 16),
+                            label: const Text('前往该章'),
+                          ),
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialogContext),
+                          child: const Text('关闭'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -93,6 +208,7 @@ class _PlatePageState extends State<PlatePage> {
     final t = widget.settings.theme;
     final reader = widget.reader;
     final id = widget.book.id;
+    final drawn = _plates.length;
     return Scaffold(
       backgroundColor: t.background,
       appBar: AppBar(
@@ -124,7 +240,7 @@ class _PlatePageState extends State<PlatePage> {
                       settings: widget.settings,
                       icon: Icons.photo_outlined,
                       title: '章间立绘',
-                      coverage: _drawn > 0 ? '已画 $_drawn 张' : '',
+                      coverage: drawn > 0 ? '已画 $drawn 张' : '',
                       options: Wrap(
                         spacing: 6,
                         runSpacing: 6,
@@ -143,7 +259,7 @@ class _PlatePageState extends State<PlatePage> {
                       complete: false,
                       state: state,
                       startLabel: '生成',
-                      idleText: _drawn == 0 ? '尚未生成' : '',
+                      idleText: drawn == 0 ? '尚未生成' : '',
                       error: reader.plateError,
                       onStart: () => startWithModel(
                         context,
@@ -167,7 +283,7 @@ class _PlatePageState extends State<PlatePage> {
                             onPressed: () => reader.cancelPlatesFor(id),
                             child: const Text('取消生成'),
                           ),
-                        if (_drawn > 0)
+                        if (drawn > 0)
                           TextButton(
                             onPressed: _clear,
                             child: const Text(
@@ -177,11 +293,115 @@ class _PlatePageState extends State<PlatePage> {
                           ),
                       ],
                     ),
+                    if (_plates.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      _gallerySection(t),
+                    ],
                   ],
                 );
               },
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _gallerySection(ReadingTheme t) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(left: 2, bottom: 10),
+        child: Text(
+          '已生成立绘（${_plates.length} 张）',
+          style: TextStyle(
+            color: t.text,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = constraints.maxWidth >= 560 ? 3 : 2;
+          return GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: _plates.length,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              childAspectRatio: 0.56,
+            ),
+            itemBuilder: (_, index) => _plateCard(t, _plates[index]),
+          );
+        },
+      ),
+    ],
+  );
+
+  Widget _plateCard(ReadingTheme t, PlateItem item) {
+    final subject = _subjectLabel(item);
+    final placement = _chapterPlacement(item.chapter);
+    return Material(
+      color: t.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: t.outline),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: InkWell(
+        onTap: () => _showPlateLarge(item),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Image.file(
+                File(item.path),
+                fit: BoxFit.cover,
+                cacheWidth: 420,
+                errorBuilder: (_, _, _) => Center(
+                  child: Icon(
+                    Icons.broken_image_outlined,
+                    color: t.muted,
+                    size: 28,
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '主体：$subject',
+                    translate: false,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: t.text,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    placement,
+                    translate: false,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: t.muted,
+                      fontSize: 11,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

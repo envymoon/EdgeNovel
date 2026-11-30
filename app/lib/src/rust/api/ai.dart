@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `after_think`, `ai_dir`, `background_rest`, `chat_engine_args`, `chat_once`, `chat_stream_typed`, `chat_stream`, `classify_ask_route`, `classify_mood`, `clean_ask_answer`, `clean_summary`, `contains_any`, `cpu_only`, `dechunk`, `dir_bytes`, `embed_child`, `embed`, `engine_child`, `engine_files`, `engine_state`, `ensure_embedder_with`, `ensure_embedder`, `ensure_engine_slots`, `ensure_engine`, `ensure_on`, `ensure`, `extract_cjk_terms`, `feed`, `file_bytes`, `find_engine`, `find_gguf`, `find_model`, `finish`, `health`, `http`, `inference_backend`, `is_a_person`, `is_ask_noise_chunk`, `is_embed_model`, `is_engine_entry`, `kill_port_holder`, `landmine_context_spans`, `landmine_context`, `landmine_queries`, `new`, `normalized_evidence`, `push`, `repeats_original`, `runtime_config`, `send`, `slice_utf8_clamped`, `stop_chat_engine`, `summarize_excerpt`, `summarize_person`, `summarize_relation`, `summary_request`, `tail_pick`, `take_chars`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AskRoute`, `ChatEngineState`, `LastInputInfo`, `LlamaServerBackend`, `LoopWatch`, `MemoryStatusEx`, `SystemPowerStatus`, `ThinkStreamParser`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `chat_completion_stream_typed`, `chat_completion_stream_typed`, `chat_completion_stream`, `chat_completion_stream`, `chat_completion`, `chat_completion`, `embeddings`, `embeddings`, `prepare_chat_slots`, `prepare_chat_slots`, `prepare_chat`, `prepare_chat`, `prepare_embeddings`, `prepare_embeddings`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
@@ -198,6 +198,14 @@ Stream<AskBookEvent> askBook({
   question: question,
 );
 
+/// Saved single-question 「问问挚阅」 conversations for a book, newest first.
+Future<List<AskBookRecord>> listAskHistory({required PlatformInt64 bookId}) =>
+    RustLib.instance.api.crateApiAiListAskHistory(bookId: bookId);
+
+/// Delete one saved 「问问挚阅」 conversation record.
+Future<void> deleteAskHistory({required PlatformInt64 id}) =>
+    RustLib.instance.api.crateApiAiDeleteAskHistory(id: id);
+
 /// Platform facts used by the shared queue controller. Android and iOS will
 /// provide these through their native adapters; Windows is implemented here so
 /// the policy can be exercised before the mobile shells exist.
@@ -383,6 +391,41 @@ class AskBookEvent {
           delta == other.delta &&
           answer == other.answer &&
           sources == other.sources;
+}
+
+class AskBookRecord {
+  final PlatformInt64 id;
+  final String question;
+  final String answer;
+  final List<AskBookSource> sources;
+  final PlatformInt64 createdAt;
+
+  const AskBookRecord({
+    required this.id,
+    required this.question,
+    required this.answer,
+    required this.sources,
+    required this.createdAt,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      question.hashCode ^
+      answer.hashCode ^
+      sources.hashCode ^
+      createdAt.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AskBookRecord &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          question == other.question &&
+          answer == other.answer &&
+          sources == other.sources &&
+          createdAt == other.createdAt;
 }
 
 class AskBookSource {

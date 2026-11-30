@@ -425,6 +425,17 @@ CREATE TABLE IF NOT EXISTS archived_reading_windows (
 );
 CREATE INDEX IF NOT EXISTS idx_archived_windows_archive
     ON archived_reading_windows(archive_id, started_at);
+
+CREATE TABLE IF NOT EXISTS ask_history (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    book_id      INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    question     TEXT NOT NULL,
+    answer       TEXT NOT NULL,
+    sources_json TEXT NOT NULL DEFAULT '[]',
+    created_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ask_history_book
+    ON ask_history(book_id, created_at DESC, id DESC);
 "#;
 
 /// When the same text is split differently, keep what is stored by chapter number
@@ -2247,6 +2258,56 @@ impl Store {
             |r| r.get(0),
         )
     }
+
+    pub fn save_ask_record(
+        &self,
+        book_id: i64,
+        question: &str,
+        answer: &str,
+        sources_json: &str,
+        created_at: i64,
+    ) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO ask_history (book_id, question, answer, sources_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![book_id, question, answer, sources_json, created_at],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn list_ask_records(&self, book_id: i64) -> Result<Vec<AskHistoryRow>> {
+        let mut st = self.conn.prepare(
+            "SELECT id, question, answer, sources_json, created_at
+             FROM ask_history
+             WHERE book_id = ?1
+             ORDER BY created_at DESC, id DESC",
+        )?;
+        let rows = st.query_map([book_id], |r| {
+            Ok(AskHistoryRow {
+                id: r.get(0)?,
+                question: r.get(1)?,
+                answer: r.get(2)?,
+                sources_json: r.get(3)?,
+                created_at: r.get(4)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn delete_ask_record(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM ask_history WHERE id = ?1", [id])?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskHistoryRow {
+    pub id: i64,
+    pub question: String,
+    pub answer: String,
+    pub sources_json: String,
+    pub created_at: i64,
 }
 
 #[cfg(test)]
@@ -2841,5 +2902,27 @@ mod tests {
         assert!(s.windows_since(0).unwrap().is_empty());
         assert_eq!(s.finished_chapters().unwrap().0, 0);
         assert!(s.book_stat_entries().unwrap().is_empty());
+    }
+
+    #[test]
+    fn ask_history_saves_lists_newest_first_and_deletes() {
+        let mut s = mem();
+        let id = s.upsert_book(&book("qa.txt"), &[chapter(0, 11)]).unwrap();
+        let r1 = s
+            .save_ask_record(id, "主角是谁？", "主角是克莱恩。", "[]", 100)
+            .unwrap();
+        let r2 = s
+            .save_ask_record(id, "文笔如何？", "克苏鲁氛围浓郁。", "[{\"chapter\":1}]", 200)
+            .unwrap();
+        let list = s.list_ask_records(id).unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].id, r2);
+        assert_eq!(list[0].question, "文笔如何？");
+        assert_eq!(list[1].id, r1);
+
+        s.delete_ask_record(r2).unwrap();
+        let after = s.list_ask_records(id).unwrap();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].id, r1);
     }
 }

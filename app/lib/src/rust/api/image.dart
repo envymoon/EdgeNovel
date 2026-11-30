@@ -8,7 +8,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `at`, `cover_limit`, `cover_prompt`, `cover_word`, `cue_limit`, `draw`, `drop_plates`, `feed`, `file_bytes`, `find_decoder`, `find_engine`, `find_model`, `find_named`, `follow_split`, `image_dir`, `model_files`, `new`, `next_tmp`, `people_tags`, `personal`, `plate_prompt`, `plates_dir`, `plates`, `prompt`, `release`, `render_on`, `render`, `still_prompt`, `stop`, `stopped`, `x`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Log`, `Slot`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
 /// Called once at startup with `<app-support>/image`. The engine, the model and
@@ -68,6 +68,10 @@ Future<String?> platePath({
 /// The chapters a plate has been drawn after, in order.
 Future<Uint32List> plateChapters({required PlatformInt64 bookId}) =>
     RustLib.instance.api.crateApiImagePlateChapters(bookId: bookId);
+
+/// All generated 章间立绘 for a book, ordered by chapter index.
+Future<List<PlateItem>> listPlates({required PlatformInt64 bookId}) =>
+    RustLib.instance.api.crateApiImageListPlates(bookId: bookId);
 
 /// Plates drawn so far at `every` chapters apart.
 Future<int> platesDrawn({required PlatformInt64 bookId, required int every}) =>
@@ -237,6 +241,32 @@ class ImageStatus {
           model == other.model &&
           decoder == other.decoder &&
           modelBytes == other.modelBytes;
+}
+
+/// One generated 章间立绘 belonging to a book, shown on the 章间立绘 page.
+class PlateItem {
+  /// 0-based chapter index that this plate is placed at the end of.
+  final int chapter;
+
+  /// Full path to the generated PNG file.
+  final String path;
+
+  /// The character or scenery subject written beside the image (`.txt`), if known.
+  final String? subject;
+
+  const PlateItem({required this.chapter, required this.path, this.subject});
+
+  @override
+  int get hashCode => chapter.hashCode ^ path.hashCode ^ subject.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlateItem &&
+          runtimeType == other.runtimeType &&
+          chapter == other.chapter &&
+          path == other.path &&
+          subject == other.subject;
 }
 
 class PlateProgress {

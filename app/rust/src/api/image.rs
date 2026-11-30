@@ -1318,6 +1318,40 @@ pub fn plate_chapters(book_id: i64) -> Vec<u32> {
     chapters
 }
 
+/// One generated 章间立绘 belonging to a book, shown on the 章间立绘 page.
+#[derive(Debug, Clone)]
+pub struct PlateItem {
+    /// 0-based chapter index that this plate is placed at the end of.
+    pub chapter: u32,
+    /// Full path to the generated PNG file.
+    pub path: String,
+    /// The character or scenery subject written beside the image (`.txt`), if known.
+    pub subject: Option<String>,
+}
+
+/// All generated 章间立绘 for a book, ordered by chapter index.
+pub fn list_plates(book_id: i64) -> Vec<PlateItem> {
+    let Ok(dir) = plates_dir(book_id) else {
+        return Vec::new();
+    };
+    plate_chapters(book_id)
+        .into_iter()
+        .map(|chapter| {
+            let png = dir.join(format!("{chapter}.png"));
+            let txt = dir.join(format!("{chapter}.txt"));
+            let subject = std::fs::read_to_string(txt)
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            PlateItem {
+                chapter,
+                path: png.display().to_string(),
+                subject,
+            }
+        })
+        .collect()
+}
+
 /// Plates drawn so far at `every` chapters apart.
 pub fn plates_drawn(book_id: i64, every: u32) -> u32 {
     let every = every.max(1);

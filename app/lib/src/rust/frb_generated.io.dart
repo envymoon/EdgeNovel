@@ -105,6 +105,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AskBookEvent dco_decode_ask_book_event(dynamic raw);
 
   @protected
+  AskBookRecord dco_decode_ask_book_record(dynamic raw);
+
+  @protected
   AskBookSource dco_decode_ask_book_source(dynamic raw);
 
   @protected
@@ -249,6 +252,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<AskBookRecord> dco_decode_list_ask_book_record(dynamic raw);
+
+  @protected
   List<AskBookSource> dco_decode_list_ask_book_source(dynamic raw);
 
   @protected
@@ -310,6 +316,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PlaceStage> dco_decode_list_place_stage(dynamic raw);
+
+  @protected
+  List<PlateItem> dco_decode_list_plate_item(dynamic raw);
 
   @protected
   Int32List dco_decode_list_prim_i_32_strict(dynamic raw);
@@ -424,6 +433,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlaceStage dco_decode_place_stage(dynamic raw);
+
+  @protected
+  PlateItem dco_decode_plate_item(dynamic raw);
 
   @protected
   PlateProgress dco_decode_plate_progress(dynamic raw);
@@ -593,6 +605,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AskBookEvent sse_decode_ask_book_event(SseDeserializer deserializer);
 
   @protected
+  AskBookRecord sse_decode_ask_book_record(SseDeserializer deserializer);
+
+  @protected
   AskBookSource sse_decode_ask_book_source(SseDeserializer deserializer);
 
   @protected
@@ -737,6 +752,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
+  List<AskBookRecord> sse_decode_list_ask_book_record(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<AskBookSource> sse_decode_list_ask_book_source(
     SseDeserializer deserializer,
   );
@@ -818,6 +838,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PlaceStage> sse_decode_list_place_stage(SseDeserializer deserializer);
+
+  @protected
+  List<PlateItem> sse_decode_list_plate_item(SseDeserializer deserializer);
 
   @protected
   Int32List sse_decode_list_prim_i_32_strict(SseDeserializer deserializer);
@@ -940,6 +963,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlaceStage sse_decode_place_stage(SseDeserializer deserializer);
+
+  @protected
+  PlateItem sse_decode_plate_item(SseDeserializer deserializer);
 
   @protected
   PlateProgress sse_decode_plate_progress(SseDeserializer deserializer);
@@ -1136,6 +1162,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_ask_book_event(AskBookEvent self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ask_book_record(AskBookRecord self, SseSerializer serializer);
+
+  @protected
   void sse_encode_ask_book_source(AskBookSource self, SseSerializer serializer);
 
   @protected
@@ -1310,6 +1339,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_ask_book_record(
+    List<AskBookRecord> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_ask_book_source(
     List<AskBookSource> self,
     SseSerializer serializer,
@@ -1423,6 +1458,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_place_stage(
     List<PlaceStage> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_plate_item(
+    List<PlateItem> self,
     SseSerializer serializer,
   );
 
@@ -1593,6 +1634,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_place_stage(PlaceStage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_plate_item(PlateItem self, SseSerializer serializer);
 
   @protected
   void sse_encode_plate_progress(PlateProgress self, SseSerializer serializer);

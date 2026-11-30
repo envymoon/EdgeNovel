@@ -13,36 +13,55 @@ import 'src/rust/api/book.dart';
 import 'theme.dart';
 
 class _QaTurn {
+  final int? recordId;
   final String question;
   final String phase; // searching | thinking | answering | done | error
   final String answer;
   final List<AskBookSource> sources;
   final String? error;
+  final int? createdAt;
 
   const _QaTurn({
+    this.recordId,
     required this.question,
     required this.phase,
     this.answer = '',
     this.sources = const [],
     this.error,
+    this.createdAt,
   });
 
+  factory _QaTurn.fromRecord(AskBookRecord r) => _QaTurn(
+    recordId: r.id.toInt(),
+    question: r.question,
+    phase: 'done',
+    answer: r.answer,
+    sources: r.sources,
+    createdAt: r.createdAt.toInt(),
+  );
+
   _QaTurn copyWith({
+    int? recordId,
     String? phase,
     String? answer,
     List<AskBookSource>? sources,
     String? error,
+    int? createdAt,
   }) => _QaTurn(
+    recordId: recordId ?? this.recordId,
     question: question,
     phase: phase ?? this.phase,
     answer: answer ?? this.answer,
     sources: sources ?? this.sources,
     error: error ?? this.error,
+    createdAt: createdAt ?? this.createdAt,
   );
 }
 
 /// 问问挚阅: single-question book Q&A powered by local BGE embeddings +
-/// Qwen3 chat in thinking mode with live streaming output.
+/// Qwen3 chat in thinking mode with live streaming output. Each question opens
+/// a fresh single-turn conversation and is saved to local history so it can be
+/// reopened later.
 class AskBookPage extends StatefulWidget {
   const AskBookPage({
     super.key,
@@ -66,6 +85,7 @@ class _AskBookPageState extends State<AskBookPage> {
   final _scroll = ScrollController();
 
   _QaTurn? _turn;
+  List<AskBookRecord> _history = const [];
   StreamSubscription<AskBookEvent>? _askSub;
 
   AiStatus? _ai;
@@ -81,6 +101,7 @@ class _AskBookPageState extends State<AskBookPage> {
     super.initState();
     widget.reader.addListener(_onReader);
     _refreshStatus();
+    _loadHistory();
   }
 
   @override
@@ -124,6 +145,57 @@ class _AskBookPageState extends State<AskBookPage> {
     }
   }
 
+  Future<void> _loadHistory({bool attachLatestToTurn = false}) async {
+    try {
+      final items = await listAskHistory(bookId: widget.book.id);
+      if (!mounted) return;
+      setState(() {
+        _history = items;
+        if (attachLatestToTurn &&
+            _turn != null &&
+            _turn!.recordId == null &&
+            items.isNotEmpty &&
+            items.first.question == _turn!.question) {
+          _turn = _turn!.copyWith(
+            recordId: items.first.id.toInt(),
+            createdAt: items.first.createdAt.toInt(),
+          );
+        }
+      });
+    } catch (_) {
+      // Keep UI usable even if history cannot be loaded.
+    }
+  }
+
+  Future<void> _deleteRecord(AskBookRecord record) async {
+    try {
+      await deleteAskHistory(id: record.id);
+      if (!mounted) return;
+      setState(() {
+        _history = _history.where((r) => r.id != record.id).toList();
+        if (_turn?.recordId == record.id.toInt()) {
+          _turn = null;
+        }
+      });
+    } catch (_) {}
+  }
+
+  void _openRecord(AskBookRecord record) {
+    if (_asking) return;
+    setState(() {
+      _turn = _QaTurn.fromRecord(record);
+    });
+    _scrollToTop();
+  }
+
+  void _startNewConversation() {
+    if (_asking) return;
+    setState(() {
+      _turn = null;
+    });
+    _scrollToTop();
+  }
+
   bool get _hasChatModel => (_ai?.engine ?? false) && _ai?.model != null;
   bool get _hasEmbedModel => _ai?.embedModel != null;
   int get _indexedChapters => _index?.indexed ?? 0;
@@ -156,6 +228,13 @@ class _AskBookPageState extends State<AskBookPage> {
     });
   }
 
+  void _scrollToTop() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      _scroll.jumpTo(0);
+    });
+  }
+
   void _submit() {
     final q = _input.text.trim();
     if (q.isEmpty || !_canAsk) return;
@@ -164,7 +243,7 @@ class _AskBookPageState extends State<AskBookPage> {
 
     setState(() {
       _asking = true;
-      // Single-question window: each new question replaces the previous turn.
+      // Each question opens a fresh single-turn conversation.
       _turn = _QaTurn(question: q, phase: 'searching');
     });
     _scrollToBottom();
@@ -180,6 +259,7 @@ class _AskBookPageState extends State<AskBookPage> {
         if (!mounted) return;
         final cur = _turn;
         if (cur == null) return;
+        var finished = false;
         setState(() {
           switch (event.phase) {
             case 'searching':
@@ -201,8 +281,12 @@ class _AskBookPageState extends State<AskBookPage> {
                 sources: event.sources.isNotEmpty ? event.sources : cur.sources,
               );
               _asking = false;
+              finished = true;
           }
         });
+        if (finished) {
+          _loadHistory(attachLatestToTurn: true);
+        }
         _scrollToBottom();
       },
       onError: (Object e) {
@@ -222,10 +306,151 @@ class _AskBookPageState extends State<AskBookPage> {
             }
             _asking = false;
           });
+          _loadHistory(attachLatestToTurn: true);
         }
       },
       cancelOnError: true,
     );
+  }
+
+  Future<void> _showHistorySheet() async {
+    final t = widget.settings.theme;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: t.raisedSurface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) => SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.72,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 14, 10, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '历史对话（${_history.length}）',
+                          style: TextStyle(
+                            color: t.text,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (_turn != null && !_asking)
+                        TextButton.icon(
+                          onPressed: () {
+                            Navigator.pop(sheetContext);
+                            _startNewConversation();
+                          },
+                          icon: const Icon(Icons.add_comment_outlined, size: 17),
+                          label: const Text('新对话'),
+                        ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, color: t.outline),
+                if (_history.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 40),
+                    child: Text(
+                      '暂无保存的问答记录',
+                      style: TextStyle(color: t.muted, fontSize: 13),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      itemCount: _history.length,
+                      separatorBuilder: (_, _) => Divider(
+                        height: 1,
+                        indent: 18,
+                        endIndent: 18,
+                        color: t.muted.withValues(alpha: 0.12),
+                      ),
+                      itemBuilder: (_, index) {
+                        final record = _history[index];
+                        final selected =
+                            _turn?.recordId == record.id.toInt();
+                        return ListTile(
+                          selected: selected,
+                          selectedTileColor: t.text.withValues(alpha: 0.05),
+                          contentPadding: const EdgeInsets.fromLTRB(
+                            18,
+                            4,
+                            8,
+                            4,
+                          ),
+                          title: Text(
+                            record.question,
+                            translate: false,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: t.text,
+                              fontSize: 13.5,
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                          subtitle: Padding(
+                            padding: const EdgeInsets.only(top: 3),
+                            child: Text(
+                              '${_formatTime(record.createdAt.toInt())} · ${record.answer.replaceAll('\n', ' ')}',
+                              translate: false,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: t.muted,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ),
+                          trailing: IconButton(
+                            tooltip: '删除记录',
+                            icon: Icon(
+                              Icons.delete_outline,
+                              color: t.muted,
+                              size: 18,
+                            ),
+                            onPressed: () async {
+                              await _deleteRecord(record);
+                              setSheetState(() {});
+                            },
+                          ),
+                          onTap: () {
+                            Navigator.pop(sheetContext);
+                            _openRecord(record);
+                          },
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static String _formatTime(int epochSeconds) {
+    if (epochSeconds <= 0) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(epochSeconds * 1000);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
   }
 
   @override
@@ -249,6 +474,17 @@ class _AskBookPageState extends State<AskBookPage> {
           style: TextStyle(color: t.text, fontSize: 16.5),
         ),
         actions: [
+          if (_turn != null && !_asking)
+            IconButton(
+              tooltip: '新对话',
+              icon: Icon(Icons.add_comment_outlined, color: t.muted, size: 20),
+              onPressed: _startNewConversation,
+            ),
+          IconButton(
+            tooltip: '历史对话',
+            icon: Icon(Icons.history, color: t.muted, size: 21),
+            onPressed: _asking ? null : _showHistorySheet,
+          ),
           IconButton(
             tooltip: 'AI 模型设置',
             icon: Icon(Icons.tune_outlined, color: t.muted, size: 20),
@@ -274,9 +510,13 @@ class _AskBookPageState extends State<AskBookPage> {
                               _dependencyPanel(t),
                               const SizedBox(height: 16),
                             ],
-                            if (_turn == null)
-                              _emptyState(t)
-                            else
+                            if (_turn == null) ...[
+                              _emptyState(t),
+                              if (_history.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                _historySection(t),
+                              ],
+                            ] else
                               _singleTurnView(t, _turn!),
                           ],
                         ),
@@ -407,18 +647,21 @@ class _AskBookPageState extends State<AskBookPage> {
   }
 
   Widget _emptyState(ReadingTheme t) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 44),
+    padding: EdgeInsets.symmetric(
+      horizontal: 12,
+      vertical: _history.isEmpty ? 44 : 20,
+    ),
     child: Column(
       children: [
         Icon(
           Icons.forum_outlined,
-          size: 32,
+          size: 30,
           color: t.muted.withValues(alpha: 0.55),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Text(
           _canAsk
-              ? '可以问关于《${widget.book.title}》的任何问题，\n挚阅会结合全书索引与人物档案为你作答。'
+              ? '可以问关于《${widget.book.title}》的任何问题，\n每个问题将开启独立新对话并自动保存记录。'
               : '完成上方依赖准备后，即可自由提问。',
           translate: false,
           textAlign: TextAlign.center,
@@ -430,6 +673,74 @@ class _AskBookPageState extends State<AskBookPage> {
         ),
       ],
     ),
+  );
+
+  Widget _historySection(ReadingTheme t) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(left: 4, bottom: 8),
+        child: Text(
+          '历史对话（${_history.length}）',
+          style: TextStyle(
+            color: t.muted,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      Material(
+        color: t.surface,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          side: BorderSide(color: t.outline),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          children: [
+            for (var i = 0; i < _history.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 1,
+                  indent: 14,
+                  endIndent: 14,
+                  color: t.muted.withValues(alpha: 0.13),
+                ),
+              ListTile(
+                contentPadding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
+                title: Text(
+                  _history[i].question,
+                  translate: false,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: t.text,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(
+                    '${_formatTime(_history[i].createdAt.toInt())} · ${_history[i].answer.replaceAll('\n', ' ')}',
+                    translate: false,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: t.muted, fontSize: 11.5),
+                  ),
+                ),
+                trailing: IconButton(
+                  tooltip: '删除记录',
+                  icon: Icon(Icons.delete_outline, color: t.muted, size: 18),
+                  onPressed: () => _deleteRecord(_history[i]),
+                ),
+                onTap: () => _openRecord(_history[i]),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ],
   );
 
   String? _statusLabel(String phase) => switch (phase) {
@@ -444,10 +755,25 @@ class _AskBookPageState extends State<AskBookPage> {
     final showDots =
         (turn.phase == 'searching' || turn.phase == 'thinking') &&
         turn.answer.isEmpty;
+    final stamp = turn.createdAt != null ? _formatTime(turn.createdAt!) : '';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (stamp.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Center(
+              child: Text(
+                stamp,
+                translate: false,
+                style: TextStyle(
+                  color: t.muted.withValues(alpha: 0.75),
+                  fontSize: 11,
+                ),
+              ),
+            ),
+          ),
         // User question bubble on the right
         Align(
           alignment: Alignment.centerRight,
@@ -609,7 +935,7 @@ class _AskBookPageState extends State<AskBookPage> {
             ? '请先在上方建立本书语义索引'
             : _turn == null
                 ? '问问关于这本书的任何问题…'
-                : '输入新问题（将替换当前问答）…';
+                : '输入新问题，将开启新对话…';
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
       decoration: BoxDecoration(
