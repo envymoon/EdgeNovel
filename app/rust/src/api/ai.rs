@@ -2917,7 +2917,42 @@ fn contains_any(haystack: &str, needles: &[&str]) -> bool {
     needles.iter().any(|k| haystack.contains(k))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LandmineKind {
+    Ntr,
+    Chastity,
+    Plagiarism,
+    Saint,
+    Simp,
+    Angst,
+}
+
+fn detect_landmine_kind(question: &str) -> Option<LandmineKind> {
+    if contains_any(question, &["绿帽", "出轨", "NTR", "ntr", "戴绿", "红杏", "私通", "偷情"]) {
+        return Some(LandmineKind::Ntr);
+    }
+    if contains_any(question, &["非处", "破鞋", "完璧", "处女", "处子", "第一次", "前夫", "寡妇"]) {
+        return Some(LandmineKind::Chastity);
+    }
+    if contains_any(question, &["文抄公", "抄诗", "抄歌", "文抄", "搬运前世", "抄前世"]) {
+        return Some(LandmineKind::Plagiarism);
+    }
+    if contains_any(question, &["圣母", "过度心软", "放过仇人"]) {
+        return Some(LandmineKind::Saint);
+    }
+    if contains_any(question, &["舔狗", "卑微讨好", "倒贴"]) {
+        return Some(LandmineKind::Simp);
+    }
+    if contains_any(question, &["虐主", "虐心", "受虐", "憋屈", "发刀", "刀子"]) {
+        return Some(LandmineKind::Angst);
+    }
+    None
+}
+
 fn classify_ask_route(question: &str, has_side_cast: bool) -> AskRoute {
+    if detect_landmine_kind(question).is_some() {
+        return AskRoute::LandmineOrRelation;
+    }
     if contains_any(
         question,
         &[
@@ -2945,10 +2980,7 @@ fn classify_ask_route(question: &str, has_side_cast: bool) -> AskRoute {
     }
     if contains_any(
         question,
-        &[
-            "舔狗", "出轨", "绿帽", "NTR", "ntr", "受虐", "憋屈", "虐主", "虐心", "发刀",
-            "刀子", "圣母", "后宫", "单女主", "多女主", "无女主", "情感关系", "感情线",
-        ],
+        &["后宫", "单女主", "多女主", "无女主", "情感关系", "感情线"],
     ) {
         return AskRoute::LandmineOrRelation;
     }
@@ -3118,6 +3150,18 @@ pub fn ask_book(
         .collect();
 
     let route = classify_ask_route(&question, !side_cast.is_empty());
+    let landmine_kind = detect_landmine_kind(&question);
+
+    let mut heroines: Vec<String> = Vec::new();
+    if let Some(ref c) = cast {
+        if let Some(ref rel) = c.relationship {
+            for p in &rel.people {
+                if p.confirmed || p.sustained {
+                    heroines.push(p.name.clone());
+                }
+            }
+        }
+    }
 
     // Build clean chunk view inside `with_text`
     struct CleanChunk {
@@ -3155,10 +3199,195 @@ pub fn ask_book(
         .max()
         .unwrap_or(book_meta.chapter_count);
 
-    // Select passages according to route
+    // Select passages according to route (with optional tag for contrastive retrieval)
     let mut selected_indices: Vec<usize> = Vec::new();
+    let mut selected_tags: Vec<&'static str> = Vec::new();
 
-    if route == AskRoute::StyleSample {
+    // Helper: rank clean_chunks by multi-query cosine + lead/anchor boost, 1 per chapter.
+    let rank_landmine = |qs: &[&str], anchors: &[&str], k: usize, exclude: &[usize]| -> Result<Vec<usize>, String> {
+        let prefixed: Vec<String> = qs.iter().map(|q| format!("{QUERY_PREFIX}{q}")).collect();
+        let q_vecs = embed(&prefixed)?;
+        let mut lead_names: Vec<&str> = Vec::new();
+        if !protagonist.is_empty() {
+            lead_names.push(protagonist.as_str());
+        }
+        for h in heroines.iter().take(3) {
+            lead_names.push(h.as_str());
+        }
+        let mut scored: Vec<(f32, usize)> = clean_chunks
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let packed = &rows[c.vec_idx].3;
+                let mut best = f32::NEG_INFINITY;
+                for qv in &q_vecs {
+                    let s = chunk::cosine(qv, packed);
+                    if s > best {
+                        best = s;
+                    }
+                }
+                (best, i)
+            })
+            .collect();
+        scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+        scored.truncate(120);
+        for (sc, idx) in &mut scored {
+            let txt = &clean_chunks[*idx].text;
+            if lead_names.iter().any(|n| txt.contains(n)) {
+                *sc += 0.07;
+            }
+            let ah = anchors.iter().filter(|a| txt.contains(**a)).count();
+            if ah > 0 {
+                *sc += (0.03 * ah as f32).min(0.08);
+            }
+        }
+        scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut out = Vec::with_capacity(k);
+        let mut used_ch: std::collections::HashSet<i64> = exclude
+            .iter()
+            .map(|&i| clean_chunks[i].chapter)
+            .collect();
+        for (_, idx) in scored {
+            if out.len() >= k {
+                break;
+            }
+            let ch = clean_chunks[idx].chapter;
+            if used_ch.insert(ch) {
+                out.push(idx);
+            }
+        }
+        Ok(out)
+    };
+
+    if let Some(lm) = landmine_kind {
+        match lm {
+            LandmineKind::Saint => {
+                let pos = rank_landmine(
+                    &[
+                        "明知敌人罪大恶极却心软饶他一命放他离开",
+                        "仇人跪地求饶他动了恻隐之心不忍下手",
+                        "为了救无关紧要的陌生人置自己和同伴于险境",
+                    ],
+                    &["饶命", "求饶", "心软", "放过", "圣母", "恻隐", "不忍"],
+                    3,
+                    &[],
+                )?;
+                let neg = rank_landmine(
+                    &[
+                        "他毫不留情一剑斩杀敌人，果断出手绝不心软",
+                        "面对仇人求饶他冷笑一声直接痛下杀手斩草除根",
+                    ],
+                    &["斩草除根", "杀伐", "痛下杀手", "绝不心软", "斩杀"],
+                    2,
+                    &pos,
+                )?;
+                for i in pos {
+                    selected_indices.push(i);
+                    selected_tags.push("疑似心软");
+                }
+                for i in neg {
+                    selected_indices.push(i);
+                    selected_tags.push("果断反例");
+                }
+            }
+            LandmineKind::Simp => {
+                let pos = rank_landmine(
+                    &[
+                        "主角卑微讨好女神、言听计从、毫无尊严地付出",
+                        "女生冷漠嫌弃利用他，他却依然死心塌地倒贴",
+                        "为了讨好喜欢的女人委屈自己甚至得罪朋友",
+                    ],
+                    &["讨好", "卑微", "舔", "女神", "嫌弃", "利用", "倒贴"],
+                    3,
+                    &[],
+                )?;
+                let neg = rank_landmine(
+                    &[
+                        "面对女生的无理要求他冷淡拒绝，保持底线和自尊",
+                        "两人平等相处互相扶持，他并不卑微迁就",
+                    ],
+                    &["拒绝", "自尊", "底线", "平等", "冷淡"],
+                    2,
+                    &pos,
+                )?;
+                for i in pos {
+                    selected_indices.push(i);
+                    selected_tags.push("疑似讨好");
+                }
+                for i in neg {
+                    selected_indices.push(i);
+                    selected_tags.push("正常反例");
+                }
+            }
+            LandmineKind::Ntr => {
+                let hits = rank_landmine(
+                    &[
+                        "她背着自己的男人和别人上了床",
+                        "妻子与其他男人私通、偷情、出轨",
+                        "他的女人被别的男人夺走、占有、强占",
+                        "得知妻子或恋人出轨后他愤怒屈辱",
+                    ],
+                    &["出轨", "偷情", "私通", "绿帽", "红杏", "失身", "背叛", "奸夫", "强占", "夺走"],
+                    5,
+                    &[],
+                )?;
+                for i in hits {
+                    selected_indices.push(i);
+                    selected_tags.push("");
+                }
+            }
+            LandmineKind::Chastity => {
+                let hits = rank_landmine(
+                    &[
+                        "她已经不是处子之身，早就被别的男人碰过",
+                        "她向他坦白自己曾与前任或其他男人有过关系",
+                        "他发现她并非完璧之身，第一次给了别人",
+                        "她曾嫁作人妇、寡妇或有过前夫前男友",
+                    ],
+                    &["处子", "完璧", "第一次", "破身", "失身", "前夫", "寡妇", "嫁过", "碰过", "清白", "守宫砂", "初夜"],
+                    5,
+                    &[],
+                )?;
+                for i in hits {
+                    selected_indices.push(i);
+                    selected_tags.push("");
+                }
+            }
+            LandmineKind::Plagiarism => {
+                let hits = rank_landmine(
+                    &[
+                        "主角背诵抄写前世的唐诗宋词名句震惊众人",
+                        "主角把前世地球的经典歌曲唱出来引爆全场",
+                        "主角抄袭前世的小说、电影剧本或科学发明成名",
+                        "在诗会文会上吟诗作对搬出古人千古绝句",
+                    ],
+                    &["唐诗", "宋词", "李白", "杜甫", "苏轼", "辛弃疾", "前世", "地球", "抄诗", "文抄", "歌词", "剧本", "诗会", "绝句", "名句"],
+                    5,
+                    &[],
+                )?;
+                for i in hits {
+                    selected_indices.push(i);
+                    selected_tags.push("");
+                }
+            }
+            LandmineKind::Angst => {
+                let hits = rank_landmine(
+                    &[
+                        "主角被废修为受尽屈辱惨遭背叛无力反抗",
+                        "重要同伴、亲人或师长惨死牺牲令人悲痛泪目",
+                        "主角长期被压迫折磨、命运悲惨充满绝望",
+                    ],
+                    &["惨死", "牺牲", "背叛", "屈辱", "绝望", "泪", "葬", "身死", "陨落", "折磨"],
+                    5,
+                    &[],
+                )?;
+                for i in hits {
+                    selected_indices.push(i);
+                    selected_tags.push("");
+                }
+            }
+        }
+    } else if route == AskRoute::StyleSample {
         let total = clean_chunks.len();
         for frac in [0.03_f64, 0.25, 0.55, 0.80] {
             let base = ((total as f64) * frac) as usize;
@@ -3361,14 +3590,35 @@ pub fn ask_book(
     let mut sources: Vec<AskBookSource> = Vec::new();
     let mut seen_source_ch: std::collections::HashSet<i64> = std::collections::HashSet::new();
 
-    for idx in &selected_indices {
+    for (pos, idx) in selected_indices.iter().enumerate() {
         let c = &clean_chunks[*idx];
         let title = titles
             .get(c.chapter as usize)
             .cloned()
             .unwrap_or_else(|| format!("第{}章", c.chapter));
-        let excerpt = take_chars(&c.text, 300);
-        passages.push(format!("[第{}章 {}]\n{}", c.chapter, title, excerpt));
+        let excerpt = if landmine_kind.is_some() {
+            // Include slight neighboring context within the same chapter to avoid misreading out-of-context lines.
+            let mut buf = String::new();
+            if *idx > 0 && clean_chunks[*idx - 1].chapter == c.chapter {
+                let prev = &clean_chunks[*idx - 1].text;
+                let tail: String = prev.chars().rev().take(80).collect::<Vec<_>>().into_iter().rev().collect();
+                buf.push_str(&tail);
+            }
+            buf.push_str(&take_chars(&c.text, 240));
+            if *idx + 1 < clean_chunks.len() && clean_chunks[*idx + 1].chapter == c.chapter {
+                buf.push_str(&take_chars(&clean_chunks[*idx + 1].text, 80));
+            }
+            buf
+        } else {
+            take_chars(&c.text, 300)
+        };
+        let tag = selected_tags.get(pos).copied().unwrap_or("");
+        let header = if tag.is_empty() {
+            format!("[第{}章 {}]", c.chapter, title)
+        } else {
+            format!("[{tag} · 第{}章 {}]", c.chapter, title)
+        };
+        passages.push(format!("{header}\n{excerpt}"));
         if sources.len() < 3 && seen_source_ch.insert(c.chapter) {
             sources.push(AskBookSource {
                 chapter: c.chapter as u32,
@@ -3379,26 +3629,60 @@ pub fn ask_book(
         }
     }
 
-    let sys_prompt = match route {
-        AskRoute::LandmineOrRelation => {
-            "你是挚阅本地书内问答助手。请综合【书籍档案】和【书内原文片段】，用自然直白的口吻回答读者问题。\
-             要求：1. 依据提供的档案与片段直接给出判断；\
-             2. 若抽检片段里没有明确命中雷点（如出轨、舔狗、受虐），请说明“当前抽检片段未见明显雷点”，不要凭空编造；\
-             3. 注意“未发现明确感情线”代表无女主或感情线极淡，不要错说成单女主；\
-             4. 回答控制在140字以内，简洁明了。"
+    let sys_prompt = match landmine_kind {
+        Some(LandmineKind::Ntr) => {
+            "你是挚阅本地排雷助手。请根据【书籍档案】和【书内原文片段】，判断【主角的伴侣/恋人/女主】是否真的发生出轨、偷情或被他人占有。\
+             要求：1. 严格区分：①主角伴侣确实发生；②只是路人/配角/反派的出轨（不算主角绿帽）；③只是调侃、怀疑、谣言、梦境或夫妻正常亲密；④高相关片段中未检出；\
+             2. 若未命中，请诚实表述为“在检索到的高相关片段中未发现主角绿帽情节”，不要绝对断言；\
+             3. 控制在130字以内，先给结论再给依据。"
         }
-        AskRoute::StyleSample => {
-            "你是挚阅本地书内问答助手。请根据【书籍档案】和下面从全书均匀抽样的【原文片段】，用自然直白的口吻评价这本书的文笔、风格、节奏或受众。\
-             要求：1. 结合片段里的具体描写特征作答，不要空泛套话；\
-             2. 不要胡编片段里没有的情节；\
-             3. 回答控制在140字以内，简洁有干货。"
+        Some(LandmineKind::Chastity) => {
+            "你是挚阅本地排雷助手。请根据【书籍档案】和【书内原文片段】，判断【主要女主】是否明确被写为非处子、曾与他人发生性关系或嫁过人。\
+             要求：1. 注意区分主角本人与女性角色，不要把男主说成女主；\
+             2. 严格区分：①明确原文指向女主非处；②仅涉及配角/路人女性；③只是谣言调侃；④高相关片段中未检出；\
+             3. 若未命中，请诚实表述为“在检索到的高相关片段中未发现相关情节”，控制在130字以内。"
         }
-        _ => {
-            "你是挚阅本地书内问答助手。请综合【书籍档案】和【书内原文片段】，用自然、直白、对读者有帮助的口吻回答问题。\
-             要求：1. 优先依据提供的档案与片段作答，给出清晰结论；\
-             2. 若片段不足以确定某些细节，直接坦诚说明即可，不要凭空编造未出现的情节或人物关系；\
-             3. 回答控制在140字以内，简洁有干货。"
+        Some(LandmineKind::Plagiarism) => {
+            "你是挚阅本地排雷助手。请根据【书籍档案】和【书内原文片段】，判断主角是否把地球/前世的诗词、歌曲、小说、电影等抄写发表或装逼（文抄公）。\
+             要求：1. 区分：①明确有文抄公情节（并说明是主线还是支线/高频玩梗）；②仅偶尔引用典故，不算文抄公；③未发现文抄公情节；\
+             2. 结合片段举例，控制在130字以内，先给结论再给依据。"
         }
+        Some(LandmineKind::Saint) => {
+            "你是挚阅本地排雷助手。下面同时提供了【疑似心软】和【果断反例】两类片段，请对比判断主角是否属于“圣母”（无底线原谅仇人、为陌生人坑害自己人）。\
+             要求：1. 不要因为主角讲道理或有底线善意就乱扣圣母帽子；\
+             2. 第一句给出明确结论（如：不算圣母 / 略偏仁善但有底线 / 明显偏圣母），再简要说明依据，控制在130字以内。"
+        }
+        Some(LandmineKind::Simp) => {
+            "你是挚阅本地排雷助手。下面同时提供了【疑似讨好】和【正常反例】两类片段，请对比判断主角是不是“舔狗”（毫无底线卑微讨好女性、被嫌弃仍倒贴）。\
+             要求：1. 不要把正常的喜欢、保护伴侣或照顾亲人误判为舔狗；\
+             2. 第一句给出明确结论，再简要说明依据，控制在130字以内。"
+        }
+        Some(LandmineKind::Angst) => {
+            "你是挚阅本地排雷助手。请区分【虐主（主角长期受辱憋屈）】和【虐心发刀（重要配角/亲友牺牲或悲剧氛围）】两方面客观回答。\
+             要求：1. 第一句给出明确结论（如：不虐主但有刀子 / 整体偏残酷虐心 / 偏轻松爽文不虐）；\
+             2. 结合片段说明依据，控制在130字以内。"
+        }
+        None => match route {
+            AskRoute::LandmineOrRelation => {
+                "你是挚阅本地书内问答助手。请综合【书籍档案】和【书内原文片段】，用自然直白的口吻回答读者问题。\
+                 要求：1. 依据提供的档案与片段直接给出判断；\
+                 2. 若抽检片段里没有明确命中，请说明“当前检索片段未见明显相关情节”，不要凭空编造；\
+                 3. 注意“未发现明确感情线”代表无女主或感情线极淡，不要错说成单女主；\
+                 4. 回答控制在140字以内，简洁明了。"
+            }
+            AskRoute::StyleSample => {
+                "你是挚阅本地书内问答助手。请根据【书籍档案】和下面从全书均匀抽样的【原文片段】，用自然直白的口吻评价这本书的文笔、风格、节奏或受众。\
+                 要求：1. 结合片段里的具体描写特征作答，不要空泛套话；\
+                 2. 不要胡编片段里没有的情节；\
+                 3. 回答控制在140字以内，简洁有干货。"
+            }
+            _ => {
+                "你是挚阅本地书内问答助手。请综合【书籍档案】和【书内原文片段】，用自然、直白、对读者有帮助的口吻回答问题。\
+                 要求：1. 优先依据提供的档案与片段作答，给出清晰结论；\
+                 2. 若片段不足以确定某些细节，直接坦诚说明即可，不要凭空编造未出现的情节或人物关系；\
+                 3. 回答控制在140字以内，简洁有干货。"
+            }
+        },
     };
 
     let user_prompt = format!(

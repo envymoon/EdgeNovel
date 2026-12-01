@@ -333,6 +333,12 @@ CREATE TABLE IF NOT EXISTS cast_removed (
     PRIMARY KEY (book_id, name)
 );
 
+CREATE TABLE IF NOT EXISTS cast_added (
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    name    TEXT NOT NULL,
+    PRIMARY KEY (book_id, name)
+);
+
 -- Places the reader took off a book's place graph by hand.
 CREATE TABLE IF NOT EXISTS place_removed (
     book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
@@ -1827,6 +1833,15 @@ impl Store {
         rows.collect()
     }
 
+    /// People the reader manually added to this book's graph, in the order added.
+    pub fn added_people(&self, book_id: i64) -> Result<Vec<String>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT name FROM cast_added WHERE book_id = ?1 ORDER BY rowid")?;
+        let rows = st.query_map([book_id], |r| r.get(0))?;
+        rows.collect()
+    }
+
     /// The cached scans of a book, and nothing the model wrote about it.
     pub fn drop_cast_cache(&self, book_id: i64) -> Result<()> {
         self.conn
@@ -1906,6 +1921,22 @@ impl Store {
         Ok(())
     }
 
+    /// Manually add a character to the graph, or remove a manually-added entry.
+    pub fn set_added_person(&self, book_id: i64, name: &str, added: bool) -> Result<()> {
+        if added {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO cast_added (book_id, name) VALUES (?1, ?2)",
+                params![book_id, name],
+            )?;
+        } else {
+            self.conn.execute(
+                "DELETE FROM cast_added WHERE book_id = ?1 AND name = ?2",
+                params![book_id, name],
+            )?;
+        }
+        Ok(())
+    }
+
     /// Model-written relationship summaries, keyed by the pair's names.
     pub fn relation_summaries(&self, book_id: i64) -> Result<Vec<(String, String, String)>> {
         let mut st = self
@@ -1975,6 +2006,7 @@ impl Store {
             "relation_summaries",
             "person_summaries",
             "cast_removed",
+            "cast_added",
         ] {
             self.conn
                 .execute(&format!("DELETE FROM {t} WHERE book_id = ?1"), [book_id])?;

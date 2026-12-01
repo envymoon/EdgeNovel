@@ -1577,6 +1577,20 @@ pub fn scan(text: &str, chapters: &[Chapter], upto: usize) -> Cast {
 /// as if they were not names at all: the seats are filled by the same rules
 /// from whoever is left.
 pub fn scan_without(text: &str, chapters: &[Chapter], upto: usize, removed: &[String]) -> Cast {
+    scan_with_overrides(text, chapters, upto, removed, &[])
+}
+
+/// [`scan`], applying both reader-removed names and reader-added names.
+/// Manually added names are injected into the graph pass so they receive real
+/// mention counts, timelines, evidence sentences and co-occurrence edges, and
+/// are always kept through pruning.
+pub fn scan_with_overrides(
+    text: &str,
+    chapters: &[Chapter],
+    upto: usize,
+    removed: &[String],
+    added: &[String],
+) -> Cast {
     let n = upto.min(chapters.len());
     let mut paras: Vec<(usize, &str)> = Vec::new();
     for ch in chapters.iter().take(n) {
@@ -1588,12 +1602,35 @@ pub fn scan_without(text: &str, chapters: &[Chapter], upto: usize, removed: &[St
         }
     }
     let cands = candidates(&paras);
-    let members = select(&cands, &paras);
+    let mut members = select(&cands, &paras);
+    for name in added {
+        let name = name.trim();
+        if name.is_empty() || removed.iter().any(|r| r == name) {
+            continue;
+        }
+        let already = members
+            .iter()
+            .any(|m| m.name == name || m.aliases.iter().any(|a| a == name));
+        if already {
+            continue;
+        }
+        let mentions: u32 = paras
+            .iter()
+            .map(|(_, line)| line.matches(name).count() as u32)
+            .sum();
+        if mentions > 0 {
+            members.push(Member {
+                name: name.to_string(),
+                aliases: Vec::new(),
+                mentions,
+            });
+        }
+    }
     let (people, edges, n_chapters) = graph(&paras, members);
     let romance_focus = crate::focus::analyze(text, &chapters[..n]).romance.zh();
     let relationship = crate::romance::analyze(&paras, &people, &edges, n_chapters, romance_focus);
     let ranked = people.iter().map(|p| (p.name.clone(), p.aliases.clone())).collect();
-    let mut cast = prune(people, edges, n_chapters, removed);
+    let mut cast = prune(people, edges, n_chapters, removed, added);
     cast.relationship = Some(relationship);
     cast.ranked = ranked;
     cast
@@ -2631,10 +2668,20 @@ fn graph(paras: &[(usize, &str)], members: Vec<Member>) -> (Vec<Person>, Vec<Edg
 /// early* — that is what rescues a founder like 齐静春 whom a running total
 /// buries under a thousand later chapters. Any slots the opening cast leaves
 /// unfilled (a short book, a late-starting story) fall back to raw count.
-fn prune(people: Vec<Person>, edges: Vec<Edge>, n_chapters: usize, removed: &[String]) -> Cast {
+fn prune(
+    people: Vec<Person>,
+    edges: Vec<Edge>,
+    n_chapters: usize,
+    removed: &[String],
+    added: &[String],
+) -> Cast {
     let density = |p: &Person| p.mentions as f32 / p.chapters.max(1) as f32;
+    let is_added = |p: &Person| added.iter().any(|a| a == &p.name);
     let alive: Vec<usize> = (0..people.len())
-        .filter(|&i| density(&people[i]) >= DENSITY_FLOOR && !removed.contains(&people[i].name))
+        .filter(|&i| {
+            !removed.contains(&people[i].name)
+                && (is_added(&people[i]) || density(&people[i]) >= DENSITY_FLOOR)
+        })
         .collect();
     // The leads: the first survivors in count order (people are count-sorted).
     let mut chosen: HashSet<usize> = alive.iter().take(PRIMARY_BY_COUNT).copied().collect();
@@ -2655,6 +2702,12 @@ fn prune(people: Vec<Person>, edges: Vec<Edge>, n_chapters: usize, removed: &[St
         }
         chosen.insert(i);
     }
+    // Reader-added characters are always kept regardless of TOP_CAST.
+    for &i in &alive {
+        if is_added(&people[i]) {
+            chosen.insert(i);
+        }
+    }
     // Rebuild in count order so the graph's node order stays stable.
     let mut remap = vec![usize::MAX; people.len()];
     let mut kept: Vec<Person> = Vec::new();
@@ -2662,7 +2715,7 @@ fn prune(people: Vec<Person>, edges: Vec<Edge>, n_chapters: usize, removed: &[St
         if !chosen.contains(&i) {
             continue;
         }
-        p.uncertain = density(&p) < DENSITY_SURE;
+        p.uncertain = !is_added(&p) && density(&p) < DENSITY_SURE;
         remap[i] = kept.len();
         kept.push(p);
     }

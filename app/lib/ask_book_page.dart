@@ -235,10 +235,21 @@ class _AskBookPageState extends State<AskBookPage> {
     });
   }
 
-  void _submit() {
-    final q = _input.text.trim();
+  static const _landminePrompts = <(String label, String question)>[
+    ('绿帽 / 出轨', '这本书有没有绿帽、NTR或者主角的女人出轨的情节？'),
+    ('女主非处', '这本书有没有女主非处、曾经跟别的男人发生过关系的情节？'),
+    ('文抄公', '这本书有没有文抄公情节（比如主角抄前世诗词、歌曲、小说或名句装逼）？'),
+    ('主角圣母', '主角是不是圣母？有没有过度心软放过仇人或害惨自己人的情节？'),
+    ('主角舔狗', '主角是不是舔狗？有没有卑微讨好女性、毫无底线付出的情节？'),
+    ('虐主 / 虐心', '这本书虐主或虐心吗？有没有主角长期受辱憋屈，或者重要角色惨死发刀的情节？'),
+  ];
+
+  void _submit([String? presetQuestion]) {
+    final q = (presetQuestion ?? _input.text).trim();
     if (q.isEmpty || !_canAsk) return;
-    _input.clear();
+    if (presetQuestion == null) {
+      _input.clear();
+    }
     _askSub?.cancel();
 
     setState(() {
@@ -512,8 +523,9 @@ class _AskBookPageState extends State<AskBookPage> {
                             ],
                             if (_turn == null) ...[
                               _emptyState(t),
+                              _landmineSuggestions(t),
                               if (_history.isNotEmpty) ...[
-                                const SizedBox(height: 8),
+                                const SizedBox(height: 16),
                                 _historySection(t),
                               ],
                             ] else
@@ -649,20 +661,20 @@ class _AskBookPageState extends State<AskBookPage> {
   Widget _emptyState(ReadingTheme t) => Padding(
     padding: EdgeInsets.symmetric(
       horizontal: 12,
-      vertical: _history.isEmpty ? 44 : 20,
+      vertical: _history.isEmpty ? 24 : 16,
     ),
     child: Column(
       children: [
         Icon(
           Icons.forum_outlined,
-          size: 30,
+          size: 28,
           color: t.muted.withValues(alpha: 0.55),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         Text(
           _canAsk
               ? '可以问关于《${widget.book.title}》的任何问题，\n每个问题将开启独立新对话并自动保存记录。'
-              : '完成上方依赖准备后，即可自由提问。',
+              : '完成上方依赖准备后，即可自由提问或一键排雷。',
           translate: false,
           textAlign: TextAlign.center,
           style: TextStyle(
@@ -670,6 +682,64 @@ class _AskBookPageState extends State<AskBookPage> {
             fontSize: 13,
             height: 1.6,
           ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _landmineSuggestions(ReadingTheme t) => Container(
+    padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+    decoration: BoxDecoration(
+      color: t.surface,
+      border: Border.all(color: t.outline),
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.shield_outlined, size: 15, color: t.muted),
+            const SizedBox(width: 6),
+            Text(
+              '一键排雷',
+              style: TextStyle(
+                color: t.text,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '点选即可结合全书索引核查常见雷点',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: t.muted, fontSize: 11),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final item in _landminePrompts)
+              ActionChip(
+                label: Text(
+                  item.$1,
+                  style: TextStyle(
+                    color: _canAsk ? t.text : t.muted.withValues(alpha: 0.55),
+                    fontSize: 12.5,
+                  ),
+                ),
+                backgroundColor: t.background,
+                side: BorderSide(color: t.outline),
+                visualDensity: VisualDensity.compact,
+                onPressed: _canAsk ? () => _submit(item.$2) : null,
+              ),
+          ],
         ),
       ],
     ),

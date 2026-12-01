@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `around`, `background_outdated`, `background_sources`, `cache`, `chapter_chunks`, `chapter_records`, `chapter_titles`, `clip`, `cut_text`, `cuts_for`, `data_dir`, `db_path`, `decode_file`, `digest`, `ensure_loaded`, `excerpt`, `first_paragraph`, `is_cut`, `is_loaded`, `lead_of`, `lead_sentences`, `pace_scores_quietly`, `plate_context`, `plate_plan`, `plot_score`, `read_quietly`, `recut_book`, `remember_name`, `remember_person`, `remember_relation`, `residual_people`, `residual_relations`, `scan_cached`, `scan_span`, `shown`, `snippet`, `source_label`, `store`, `summary_excerpt`, `unjudged_names`, `verdicts_of`, `with_text`, `without_closing_title`
+// These functions are ignored because they are not marked as `pub`: `around`, `background_outdated`, `background_sources`, `cache`, `chapter_chunks`, `chapter_records`, `chapter_titles`, `character_portrait_features`, `clip`, `cut_text`, `cuts_for`, `data_dir`, `db_path`, `decode_file`, `digest`, `ensure_loaded`, `excerpt`, `first_paragraph`, `is_cut`, `is_loaded`, `lead_of`, `lead_sentences`, `pace_scores_quietly`, `plate_context`, `plate_plan`, `plot_score`, `read_quietly`, `recut_book`, `remember_name`, `remember_person`, `remember_relation`, `residual_people`, `residual_relations`, `scan_cached`, `scan_span`, `shown`, `snippet`, `source_label`, `store`, `summary_excerpt`, `unjudged_names`, `verdicts_of`, `with_text`, `without_closing_title`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Loaded`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
@@ -258,6 +258,22 @@ Future<void> removePerson({
   upToChapter: upToChapter,
   name: name,
   removed: removed,
+);
+
+/// Manually add a character to a book's cast graph. Rejects names that do not
+/// appear anywhere in the book text or are already present on the graph.
+Future<void> addPerson({
+  required String path,
+  required PlatformInt64 bookId,
+  required PlatformInt64 upToChapter,
+  required String name,
+  required int top,
+}) => RustLib.instance.api.crateApiBookAddPerson(
+  path: path,
+  bookId: bookId,
+  upToChapter: upToChapter,
+  name: name,
+  top: top,
 );
 
 /// The people taken off this book's graph by hand, to put back.

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart' hide Text;
 
@@ -13,8 +14,9 @@ import 'theme.dart';
 
 /// 章间立绘: the reader picks how far apart and presses 生成; the pictures are
 /// drawn once, in the background queue, and shown between chapters. All drawn
-/// plates are also collected below the generator card with their subject and
-/// placement chapter.
+/// plates are collected below the generator card with their subject and
+/// placement chapter; unread chapters stay face-down until tapped to avoid
+/// spoilers.
 class PlatePage extends StatefulWidget {
   const PlatePage({
     super.key,
@@ -22,6 +24,8 @@ class PlatePage extends StatefulWidget {
     required this.reader,
     required this.settings,
     this.chapters = const [],
+    this.lastReadChapter,
+    this.completedChapters = const {},
     this.onOpenChapter,
   });
 
@@ -29,6 +33,12 @@ class PlatePage extends StatefulWidget {
   final ReaderState reader;
   final ReadingSettings settings;
   final List<ChapterInfo> chapters;
+
+  /// Current 0-based reading chapter index, or null if the book has not been opened.
+  final int? lastReadChapter;
+
+  /// Explicitly completed 0-based chapter indices.
+  final Set<int> completedChapters;
   final Future<void> Function(int? chapter, int? offset)? onOpenChapter;
 
   static const choices = [5, 10, 20, 50];
@@ -40,6 +50,7 @@ class PlatePage extends StatefulWidget {
 class _PlatePageState extends State<PlatePage> {
   late int _every = widget.reader.plateEveryFor(widget.book.id) ?? 10;
   List<PlateItem> _plates = const [];
+  final Set<int> _revealed = {};
   int _seen = -1;
 
   @override
@@ -67,6 +78,14 @@ class _PlatePageState extends State<PlatePage> {
   Future<void> _loadPlates() async {
     final items = await listPlates(bookId: widget.book.id);
     if (mounted) setState(() => _plates = items);
+  }
+
+  /// A plate sits at the end of `chapterIndex`, so it counts as read once the
+  /// reader has finished that chapter or moved past it.
+  bool _isChapterRead(int chapterIndex) {
+    if (widget.completedChapters.contains(chapterIndex)) return true;
+    final last = widget.lastReadChapter;
+    return last != null && chapterIndex < last;
   }
 
   String _chapterPlacement(int chapterIndex) {
@@ -106,6 +125,7 @@ class _PlatePageState extends State<PlatePage> {
     );
     if (ok != true) return;
     await widget.reader.deletePlatesFor(widget.book.id);
+    _revealed.clear();
     await _loadPlates();
   }
 
@@ -184,7 +204,10 @@ class _PlatePageState extends State<PlatePage> {
                               Navigator.pop(dialogContext);
                               widget.onOpenChapter!(item.chapter, null);
                             },
-                            icon: const Icon(Icons.menu_book_outlined, size: 16),
+                            icon: const Icon(
+                              Icons.menu_book_outlined,
+                              size: 16,
+                            ),
                             label: const Text('前往该章'),
                           ),
                         TextButton(
@@ -344,66 +367,195 @@ class _PlatePageState extends State<PlatePage> {
   Widget _plateCard(ReadingTheme t, PlateItem item) {
     final subject = _subjectLabel(item);
     final placement = _chapterPlacement(item.chapter);
-    return Material(
-      color: t.surface,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        side: BorderSide(color: t.outline),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: InkWell(
-        onTap: () => _showPlateLarge(item),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: Image.file(
-                File(item.path),
-                fit: BoxFit.cover,
-                cacheWidth: 420,
-                errorBuilder: (_, _, _) => Center(
-                  child: Icon(
-                    Icons.broken_image_outlined,
-                    color: t.muted,
-                    size: 28,
-                  ),
+    final revealed =
+        _isChapterRead(item.chapter) || _revealed.contains(item.chapter);
+
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 320),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) {
+        final rotate = Tween(begin: math.pi / 2, end: 0.0).animate(animation);
+        return AnimatedBuilder(
+          animation: rotate,
+          child: child,
+          builder: (context, child) {
+            final angle = rotate.value;
+            return Transform(
+              alignment: Alignment.center,
+              transform: Matrix4.identity()
+                ..setEntry(3, 2, 0.0012)
+                ..rotateY(angle),
+              child: child,
+            );
+          },
+        );
+      },
+      child: revealed
+          ? _frontCard(
+              key: ValueKey('front_${item.chapter}'),
+              t: t,
+              item: item,
+              subject: subject,
+              placement: placement,
+            )
+          : _backCard(
+              key: ValueKey('back_${item.chapter}'),
+              t: t,
+              item: item,
+              subject: subject,
+              placement: placement,
+            ),
+    );
+  }
+
+  Widget _frontCard({
+    required Key key,
+    required ReadingTheme t,
+    required PlateItem item,
+    required String subject,
+    required String placement,
+  }) => Material(
+    key: key,
+    color: t.surface,
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(
+      side: BorderSide(color: t.outline),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: InkWell(
+      onTap: () => _showPlateLarge(item),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Image.file(
+              File(item.path),
+              fit: BoxFit.cover,
+              cacheWidth: 420,
+              errorBuilder: (_, _, _) => Center(
+                child: Icon(
+                  Icons.broken_image_outlined,
+                  color: t.muted,
+                  size: 28,
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '主体：$subject',
-                    translate: false,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: t.text,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                    ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '主体：$subject',
+                  translate: false,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: t.text,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    placement,
-                    translate: false,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: t.muted,
-                      fontSize: 11,
-                      height: 1.35,
-                    ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  placement,
+                  translate: false,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: t.muted,
+                    fontSize: 11,
+                    height: 1.35,
                   ),
-                ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  /// Face-down card for unread chapters: only shows subject and placement
+  /// chapter until tapped to flip over.
+  Widget _backCard({
+    required Key key,
+    required ReadingTheme t,
+    required PlateItem item,
+    required String subject,
+    required String placement,
+  }) => Material(
+    key: key,
+    color: t.surface,
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(
+      side: BorderSide(color: t.outline),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: InkWell(
+      onTap: () => setState(() => _revealed.add(item.chapter)),
+      child: Container(
+        margin: const EdgeInsets.all(8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        decoration: BoxDecoration(
+          color: t.text.withValues(alpha: 0.03),
+          border: Border.all(color: t.muted.withValues(alpha: 0.2)),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.style_outlined,
+              size: 26,
+              color: t.muted.withValues(alpha: 0.65),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '主体：$subject',
+              translate: false,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: t.text,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              placement,
+              translate: false,
+              textAlign: TextAlign.center,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: t.muted,
+                fontSize: 11.5,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: t.muted.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                '未读章节 · 点击翻面',
+                style: TextStyle(
+                  color: t.muted,
+                  fontSize: 10.5,
+                ),
               ),
             ),
           ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }

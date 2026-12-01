@@ -1,13 +1,17 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import 'ai_page.dart';
 import 'bloom.dart';
+import 'character_portrait_dialog.dart';
 import 'platform_support.dart';
+import 'portrait_avatar.dart';
 import 'reader_state.dart';
 import 'src/rust/api/ai.dart';
 import 'src/rust/api/book.dart';
+import 'src/rust/api/image.dart';
 import 'theme.dart';
 
 /// 人物图谱 — who is in the book and who stands with whom, across the whole book.
@@ -53,6 +57,9 @@ class _CastGraphPageState extends State<CastGraphPage> {
 
   final Map<String, String> _modelLabel = {};
   final Map<String, String> _modelBackground = {};
+  Map<String, CharacterPortrait> _portraits = const {};
+  Map<String, ui.Image> _portraitImages = const {};
+  int _portraitVersion = 0;
   bool _hasModel = false;
   AiTaskState? _lastState;
 
@@ -69,6 +76,9 @@ class _CastGraphPageState extends State<CastGraphPage> {
   @override
   void dispose() {
     widget.reader.removeListener(_onReader);
+    for (final img in _portraitImages.values) {
+      img.dispose();
+    }
     super.dispose();
   }
 
@@ -114,16 +124,43 @@ class _CastGraphPageState extends State<CastGraphPage> {
         top: widget.settings.castTop,
       );
       final s = await aiStatus();
-      if (!mounted) return;
+      final portraits = AppPlatformSupport.hasImageGen
+          ? await listCharacterPortraits(bookId: widget.book.id)
+          : const <CharacterPortrait>[];
+      final decoded = await _decodePortraits(portraits);
+      if (!mounted) {
+        for (final img in decoded.values) {
+          img.dispose();
+        }
+        return;
+      }
+      final prevImages = _portraitImages;
       setState(() {
         _graph = g;
         _pos = _layout(g);
+        _portraits = {for (final item in portraits) item.name: item};
+        _portraitImages = decoded;
+        _portraitVersion++;
         _hasModel = s.engine && s.model != null;
         _error = null;
       });
+      for (final img in prevImages.values) {
+        img.dispose();
+      }
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     }
+  }
+
+  Future<Map<String, ui.Image>> _decodePortraits(
+    List<CharacterPortrait> list,
+  ) async {
+    final out = <String, ui.Image>{};
+    for (final item in list) {
+      final img = await decodePortraitImage(item.path);
+      if (img != null) out[item.name] = img;
+    }
+    return out;
   }
 
   /// A background written in this run wins over the stored one: when an
@@ -162,6 +199,121 @@ class _CastGraphPageState extends State<CastGraphPage> {
     if (!mounted) return;
     setState(() => _selected = null);
     await _load();
+  }
+
+  String _cleanError(Object e) {
+    final s = '$e'.trim();
+    const prefix = 'AnyhowException(';
+    if (s.startsWith(prefix) && s.endsWith(')')) {
+      return s.substring(prefix.length, s.length - 1).trim();
+    }
+    return s;
+  }
+
+  Future<void> _showAddPersonDialog() async {
+    final t = widget.settings.theme;
+    final ctrl = TextEditingController();
+    String? dialogError;
+    var submitting = false;
+
+    final addedName = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialog) {
+          Future<void> submit() async {
+            if (submitting) return;
+            final name = ctrl.text.trim();
+            if (name.isEmpty) {
+              setDialog(() => dialogError = '请输入人物名字');
+              return;
+            }
+            setDialog(() {
+              submitting = true;
+              dialogError = null;
+            });
+            try {
+              await addPerson(
+                path: widget.book.path,
+                bookId: widget.book.id,
+                upToChapter: widget.book.chapterCount,
+                name: name,
+                top: widget.settings.castTop,
+              );
+              if (dialogContext.mounted) {
+                Navigator.pop(dialogContext, name);
+              }
+            } catch (e) {
+              if (dialogContext.mounted) {
+                setDialog(() {
+                  submitting = false;
+                  dialogError = _cleanError(e);
+                });
+              }
+            }
+          }
+
+          return AlertDialog(
+            backgroundColor: t.raisedSurface,
+            title: Text(
+              '添加人物',
+              style: TextStyle(color: t.text, fontSize: 16),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: ctrl,
+                  autofocus: true,
+                  enabled: !submitting,
+                  style: TextStyle(color: t.text, fontSize: 14),
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => submit(),
+                  decoration: InputDecoration(
+                    hintText: '输入书中出现的人物名字',
+                    hintStyle: TextStyle(
+                      color: t.muted.withValues(alpha: 0.75),
+                      fontSize: 13.5,
+                    ),
+                    errorText: dialogError,
+                    errorMaxLines: 2,
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '将自动检索全文并统计该人物的出场与关系。',
+                  style: TextStyle(color: t.muted, fontSize: 11.5),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: submitting
+                    ? null
+                    : () => Navigator.pop(dialogContext),
+                child: const Text('取消'),
+              ),
+              FilledButton.tonal(
+                onPressed: submitting ? null : submit,
+                child: Text(submitting ? '添加中…' : '添加'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    ctrl.dispose();
+
+    if (addedName == null || !mounted) return;
+    await _load();
+    final g = _graph;
+    if (g != null && mounted) {
+      final idx = g.people.indexWhere((p) => p.name == addedName);
+      if (idx >= 0) {
+        setState(() => _selected = idx);
+      }
+    }
   }
 
   /// The first [n] of the ten: the graph is drawn again for them.
@@ -379,6 +531,19 @@ class _CastGraphPageState extends State<CastGraphPage> {
           style: TextStyle(color: t.text, fontSize: 17),
         ),
         actions: [
+          if (g != null && !_castActive)
+            TextButton.icon(
+              onPressed: _showAddPersonDialog,
+              icon: Icon(
+                Icons.person_add_alt_1_outlined,
+                color: t.muted,
+                size: 17,
+              ),
+              label: Text(
+                '添加人物',
+                style: TextStyle(color: t.muted, fontSize: 12),
+              ),
+            ),
           // Always available once a graph is on screen: the cache now outlives
           // the app, so this is the only way to make it read the book again.
           if (g != null && !_castActive)
@@ -456,6 +621,9 @@ class _CastGraphPageState extends State<CastGraphPage> {
                     labelOf: _labelOf,
                     selected: _selected,
                     theme: t,
+                    portraits: _portraits,
+                    portraitImages: _portraitImages,
+                    portraitVersion: _portraitVersion,
                   ),
                 ),
               ),
@@ -896,7 +1064,8 @@ class _CastGraphPageState extends State<CastGraphPage> {
     var best = double.infinity;
     for (var i = 0; i < g.people.length; i++) {
       final c = _scaled(_pos[i], rect);
-      final r = _nodeRadius(g, i);
+      final hasAvatar = _portraitImages.containsKey(g.people[i].name);
+      final r = _nodeRadiusFor(g, i, hasAvatar: hasAvatar);
       final d = (c - p).distance;
       if (d <= r + 6 && d < best) {
         best = d;
@@ -938,9 +1107,37 @@ class _CastGraphPageState extends State<CastGraphPage> {
     return parts.isEmpty ? null : parts.join(' · ');
   }
 
+  Future<void> _openPortrait(CastPerson person) async {
+    final changed = await showCharacterPortraitDialog(
+      context,
+      book: widget.book,
+      person: person,
+      settings: widget.settings,
+    );
+    if (!changed || !mounted) return;
+    final portraits = await listCharacterPortraits(bookId: widget.book.id);
+    final decoded = await _decodePortraits(portraits);
+    if (!mounted) {
+      for (final img in decoded.values) {
+        img.dispose();
+      }
+      return;
+    }
+    final prevImages = _portraitImages;
+    setState(() {
+      _portraits = {for (final item in portraits) item.name: item};
+      _portraitImages = decoded;
+      _portraitVersion++;
+    });
+    for (final img in prevImages.values) {
+      img.dispose();
+    }
+  }
+
   Widget _relations(ReadingTheme t, CastGraph g, int sel) {
     final p = g.people[sel];
     final background = _backgroundOf(p);
+    final portrait = _portraits[p.name];
     final edges = g.edges.where((e) => e.a == sel || e.b == sel).toList()
       ..sort((x, y) => y.weight.compareTo(x.weight));
     return ListView(
@@ -948,6 +1145,20 @@ class _CastGraphPageState extends State<CastGraphPage> {
       children: [
         Row(
           children: [
+            if (portrait != null) ...[
+              GestureDetector(
+                onTap: () => _openPortrait(p),
+                child: PortraitHeadAvatar(
+                  path: portrait.path,
+                  head: portrait.head,
+                  radius: 20,
+                  borderColor: t.outline,
+                  borderWidth: 1.5,
+                  version: _portraitVersion,
+                ),
+              ),
+              const SizedBox(width: 10),
+            ],
             Expanded(
               child: Text(
                 '${p.name}${p.aliases.isEmpty ? '' : '（${p.aliases.join('、')}）'}',
@@ -962,6 +1173,23 @@ class _CastGraphPageState extends State<CastGraphPage> {
               '${p.mentions} 次 · ${p.chapters} 章',
               style: TextStyle(color: t.muted, fontSize: 11),
             ),
+            if (AppPlatformSupport.hasImageGen && !_castActive)
+              TextButton.icon(
+                onPressed: () => _openPortrait(p),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                icon: Icon(
+                  Icons.portrait_outlined,
+                  color: t.muted,
+                  size: 16,
+                ),
+                label: Text(
+                  portrait == null ? '生成立绘' : '立绘',
+                  style: TextStyle(color: t.muted, fontSize: 12),
+                ),
+              ),
             // The one the graph is built around stays.
             if (sel != g.center && !_castActive)
               TextButton(
@@ -1244,12 +1472,20 @@ double _nodeRadius(CastGraph g, int i) {
   return 7 + 19 * f;
 }
 
+double _nodeRadiusFor(CastGraph g, int i, {required bool hasAvatar}) {
+  final base = _nodeRadius(g, i);
+  return hasAvatar ? math.max(base, 15.0) : base;
+}
+
 class _GraphPainter extends CustomPainter {
   final CastGraph graph;
   final List<Offset> pos;
   final String? Function(CastRelation) labelOf;
   final int? selected;
   final ReadingTheme theme;
+  final Map<String, CharacterPortrait> portraits;
+  final Map<String, ui.Image> portraitImages;
+  final int portraitVersion;
 
   _GraphPainter({
     required this.graph,
@@ -1257,6 +1493,9 @@ class _GraphPainter extends CustomPainter {
     required this.labelOf,
     required this.selected,
     required this.theme,
+    required this.portraits,
+    required this.portraitImages,
+    required this.portraitVersion,
   });
 
   @override
@@ -1287,11 +1526,36 @@ class _GraphPainter extends CustomPainter {
     // Nodes and names.
     for (var i = 0; i < graph.people.length; i++) {
       final c = _scaled(pos[i], rect);
-      final r = _nodeRadius(graph, i);
+      final name = graph.people[i].name;
+      final portrait = portraits[name];
+      final avatarImg = portrait != null ? portraitImages[name] : null;
+      final r = _nodeRadiusFor(graph, i, hasAvatar: avatarImg != null);
       final isSel = selected == i;
       final dim = selected != null && !isSel && !_isNeighbor(i, selected!);
       final fill = theme.text.withValues(alpha: dim ? 0.18 : 0.9);
       canvas.drawCircle(c, r, Paint()..color = theme.background);
+      if (avatarImg != null && portrait != null) {
+        final inner = Rect.fromCircle(center: c, radius: math.max(r - 1.5, 2));
+        canvas.save();
+        canvas.clipPath(Path()..addOval(inner));
+        final imgPaint = Paint()..filterQuality = FilterQuality.medium;
+        if (dim) {
+          imgPaint.color = const Color.fromRGBO(255, 255, 255, 0.28);
+        }
+        canvas.drawImageRect(
+          avatarImg,
+          headSrcRect(avatarImg, portrait.head),
+          inner,
+          imgPaint,
+        );
+        canvas.restore();
+      } else {
+        canvas.drawCircle(
+          c,
+          r - 2,
+          Paint()..color = theme.text.withValues(alpha: dim ? 0.05 : 0.10),
+        );
+      }
       canvas.drawCircle(
         c,
         r,
@@ -1300,15 +1564,10 @@ class _GraphPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = isSel ? 3 : 1.6,
       );
-      canvas.drawCircle(
-        c,
-        r - 2,
-        Paint()..color = theme.text.withValues(alpha: dim ? 0.05 : 0.10),
-      );
 
       final tp = TextPainter(
         text: TextSpan(
-          text: graph.people[i].name,
+          text: name,
           style: TextStyle(
             color: theme.text.withValues(alpha: dim ? 0.3 : 1),
             fontSize: 12,
@@ -1344,5 +1603,6 @@ class _GraphPainter extends CustomPainter {
       old.selected != selected ||
       old.pos != pos ||
       old.graph != graph ||
-      old.theme != theme;
+      old.theme != theme ||
+      old.portraitVersion != portraitVersion;
 }

@@ -66,6 +66,7 @@ impl Slot {
 
 static COVER: Slot = Slot::new();
 static PLATES: Slot = Slot::new();
+static PORTRAIT: Slot = Slot::new();
 
 /// iOS: the slot whose picture the engine is drawing (its address), 0 for
 /// none, so that each stops only its own.
@@ -1372,6 +1373,373 @@ pub(crate) fn drop_plates(book_id: i64) {
     if let Ok(dir) = plates_dir(book_id) {
         let _ = std::fs::remove_dir_all(dir);
     }
+    if let Ok(dir) = portraits_dir(book_id) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+// ── 人物立绘（人物构成）──────────────────────────────────────────────────────
+
+fn portraits_dir(book_id: i64) -> Result<PathBuf, String> {
+    Ok(crate::api::book::data_dir()?
+        .join("portraits")
+        .join(book_id.to_string()))
+}
+
+fn portrait_stem(name: &str) -> String {
+    let mut s = String::with_capacity(name.len() * 2);
+    for b in name.as_bytes() {
+        use std::fmt::Write;
+        let _ = write!(&mut s, "{b:02x}");
+    }
+    s
+}
+
+#[derive(Debug, Clone)]
+pub struct PortraitHeadCrop {
+    /// Normalized center X in `[0.0, 1.0]` relative to image width.
+    pub cx: f32,
+    /// Normalized center Y in `[0.0, 1.0]` relative to image height.
+    pub cy: f32,
+    /// Square crop side length as a fraction of image width.
+    pub size: f32,
+    /// True if auto-detected by the anime face detector or manually confirmed.
+    pub detected: bool,
+}
+
+impl From<novel_core::animeface::HeadCrop> for PortraitHeadCrop {
+    fn from(h: novel_core::animeface::HeadCrop) -> Self {
+        Self {
+            cx: h.cx,
+            cy: h.cy,
+            size: h.size,
+            detected: h.detected,
+        }
+    }
+}
+
+fn head_file(dir: &Path, stem: &str) -> PathBuf {
+    dir.join(format!("{stem}.head"))
+}
+
+fn write_head_crop(dir: &Path, stem: &str, head: &PortraitHeadCrop) {
+    let text = format!(
+        "{:.5} {:.5} {:.5} {}\n",
+        head.cx,
+        head.cy,
+        head.size,
+        if head.detected { 1 } else { 0 }
+    );
+    let _ = std::fs::write(head_file(dir, stem), text);
+}
+
+fn read_head_crop(dir: &Path, stem: &str) -> Option<PortraitHeadCrop> {
+    let raw = std::fs::read_to_string(head_file(dir, stem)).ok()?;
+    let mut parts = raw.split_whitespace();
+    let cx: f32 = parts.next()?.parse().ok()?;
+    let cy: f32 = parts.next()?.parse().ok()?;
+    let size: f32 = parts.next()?.parse().ok()?;
+    let detected = parts.next().is_none_or(|v| v != "0");
+    if !cx.is_finite() || !cy.is_finite() || !size.is_finite() {
+        return None;
+    }
+    Some(PortraitHeadCrop {
+        cx,
+        cy,
+        size,
+        detected,
+    })
+}
+
+fn detect_and_save_head(dir: &Path, stem: &str, png_path: &Path) -> PortraitHeadCrop {
+    let crop: PortraitHeadCrop = novel_core::animeface::detect_head_png_file(png_path)
+        .unwrap_or_else(|_| novel_core::animeface::HeadCrop::fallback())
+        .into();
+    write_head_crop(dir, stem, &crop);
+    crop
+}
+
+fn read_or_detect_head(dir: &Path, stem: &str, png_path: &Path) -> PortraitHeadCrop {
+    read_head_crop(dir, stem).unwrap_or_else(|| detect_and_save_head(dir, stem, png_path))
+}
+
+fn portrait_prompt(person: &str, scene: &str, cues: &[String]) -> Result<String, String> {
+    let people = vec![person.to_string()];
+    let scenes = if scene.trim().is_empty() {
+        Vec::new()
+    } else {
+        vec![scene.to_string()]
+    };
+    let mut prompt = cover_prompt(&people, &scenes, "", cues)?;
+    const SHOT_OVERRIDES: &[&str] = &["特写", "半身", "全身", "远景", "背影", "仰拍", "俯拍"];
+    let has_shot = cues
+        .iter()
+        .any(|c| SHOT_OVERRIDES.contains(&c.as_str()));
+    if !has_shot {
+        prompt.push_str(", upper body, portrait, looking at viewer");
+    }
+    Ok(prompt)
+}
+
+#[derive(Debug, Clone)]
+pub struct PortraitProfile {
+    /// Default person tier label (e.g. "少女", "少年", "成年男性").
+    pub person: String,
+    /// Default world/scene label from the book's genre tags.
+    pub scene: String,
+    /// Extracted visual cue labels (roles, looks, items) ready for cover_prompt.
+    pub cues: Vec<String>,
+    /// Deterministic seed hashed from the character's name.
+    pub seed: u32,
+    /// Existing saved portrait PNG path if already generated.
+    pub path: Option<String>,
+    /// Saved/detected head crop when a portrait already exists.
+    pub head: Option<PortraitHeadCrop>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CharacterPortrait {
+    pub name: String,
+    pub path: String,
+    pub head: PortraitHeadCrop,
+}
+
+#[derive(Debug, Clone)]
+pub struct PortraitBatchTarget {
+    pub name: String,
+    pub aliases: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PortraitBatchProgress {
+    pub done: u32,
+    pub total: u32,
+    pub current: String,
+    pub finished: Option<CharacterPortrait>,
+}
+
+/// Collect a character's visual traits from the book text to pre-fill the
+/// 人物立绘 generation dialog.
+pub fn character_portrait_profile(
+    path: String,
+    book_id: i64,
+    name: String,
+    aliases: Vec<String>,
+) -> Result<PortraitProfile, String> {
+    let mut names = vec![name.clone()];
+    for a in aliases {
+        if !a.trim().is_empty() && !names.contains(&a) {
+            names.push(a);
+        }
+    }
+    let (genre_tags, prof) = crate::api::book::character_portrait_features(&path, book_id, &names)?;
+    let scene = default_cover_scene(genre_tags);
+    let mut cues: Vec<String> = Vec::new();
+    for s in prof.roles.into_iter().chain(prof.looks).chain(prof.items) {
+        cues.push(s.to_string());
+    }
+    let stem = portrait_stem(&name);
+    let existing = portraits_dir(book_id)
+        .ok()
+        .map(|d| (d.clone(), d.join(format!("{stem}.png"))))
+        .filter(|(_, p)| p.is_file());
+    let (existing_path, head) = match existing {
+        Some((dir, png)) => {
+            let h = read_or_detect_head(&dir, &stem, &png);
+            (Some(png.display().to_string()), Some(h))
+        }
+        None => (None, None),
+    };
+    Ok(PortraitProfile {
+        person: prof.person.to_string(),
+        scene,
+        cues,
+        seed: prof.seed,
+        path: existing_path,
+        head,
+    })
+}
+
+/// All saved character portraits for a book.
+pub fn list_character_portraits(book_id: i64) -> Vec<CharacterPortrait> {
+    let Ok(dir) = portraits_dir(book_id) else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for e in entries.flatten() {
+        let p = e.path();
+        if !p.is_file() || p.extension().is_none_or(|x| x != "png") {
+            continue;
+        }
+        let name_file = p.with_extension("name");
+        let Ok(raw_name) = std::fs::read_to_string(name_file) else {
+            continue;
+        };
+        let name = raw_name.trim().to_string();
+        if !name.is_empty() {
+            let stem = p
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| portrait_stem(&name));
+            let head = read_or_detect_head(&dir, &stem, &p);
+            out.push(CharacterPortrait {
+                name,
+                path: p.display().to_string(),
+                head,
+            });
+        }
+    }
+    out
+}
+
+/// Save a manually adjusted head crop for a character's portrait.
+pub fn set_character_portrait_head(
+    book_id: i64,
+    name: String,
+    cx: f32,
+    cy: f32,
+    size: f32,
+) -> Result<PortraitHeadCrop, String> {
+    let dir = portraits_dir(book_id)?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("建立人物立绘目录失败: {e}"))?;
+    let stem = portrait_stem(&name);
+    let clamped = novel_core::animeface::HeadCrop {
+        cx,
+        cy,
+        size,
+        detected: true,
+    }
+    .clamped(512.0, 768.0);
+    let crop: PortraitHeadCrop = clamped.into();
+    write_head_crop(&dir, &stem, &crop);
+    Ok(crop)
+}
+
+/// Cancel an in-flight character portrait generation (single or batch).
+pub fn cancel_character_portrait() {
+    PORTRAIT.stop();
+    release();
+}
+
+/// Delete a saved character portrait.
+pub fn delete_character_portrait(book_id: i64, name: String) -> Result<(), String> {
+    let dir = portraits_dir(book_id)?;
+    let stem = portrait_stem(&name);
+    let _ = std::fs::remove_file(dir.join(format!("{stem}.png")));
+    let _ = std::fs::remove_file(dir.join(format!("{stem}.name")));
+    let _ = std::fs::remove_file(head_file(&dir, &stem));
+    Ok(())
+}
+
+/// Draw a character portrait from chosen tags, stream progress, and persist
+/// the finished PNG + detected head crop under `<data>/portraits/<book_id>/`.
+pub fn draw_character_portrait(
+    book_id: i64,
+    name: String,
+    person: String,
+    scene: String,
+    cues: Vec<String>,
+    seed: u32,
+    sink: StreamSink<CoverProgress>,
+) -> Result<(), String> {
+    let prompt = portrait_prompt(&person, &scene, &cues)?;
+    PORTRAIT.cancel.store(false, Ordering::SeqCst);
+    #[cfg(in_process_engine)]
+    crate::api::ai::stop_ai();
+    let tmp_path = render(&PORTRAIT, &prompt, seed, &mut |p| {
+        let _ = sink.add(p);
+    })?;
+    let dir = portraits_dir(book_id)?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("建立人物立绘目录失败: {e}"))?;
+    let stem = portrait_stem(&name);
+    let dst = dir.join(format!("{stem}.png"));
+    if std::fs::rename(&tmp_path, &dst).is_err() {
+        let copied = std::fs::copy(&tmp_path, &dst);
+        let _ = std::fs::remove_file(&tmp_path);
+        copied.map_err(|e| format!("保存人物立绘失败: {e}"))?;
+    }
+    let _ = std::fs::write(dir.join(format!("{stem}.name")), name.as_bytes());
+    let _ = detect_and_save_head(&dir, &stem, &dst);
+    let _ = sink.add(CoverProgress {
+        stage: 3,
+        step: STEPS,
+        steps: STEPS,
+        path: Some(dst.display().to_string()),
+    });
+    Ok(())
+}
+
+/// Batch-draw portraits for a selected list of characters from 人物构成,
+/// reusing the loaded image engine across the batch.
+pub fn draw_character_portraits_batch(
+    path: String,
+    book_id: i64,
+    targets: Vec<PortraitBatchTarget>,
+    sink: StreamSink<PortraitBatchProgress>,
+) -> Result<(), String> {
+    PORTRAIT.cancel.store(false, Ordering::SeqCst);
+    #[cfg(in_process_engine)]
+    crate::api::ai::stop_ai();
+    struct Release;
+    impl Drop for Release {
+        fn drop(&mut self) {
+            release();
+        }
+    }
+    let _release = Release;
+
+    let dir = portraits_dir(book_id)?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("建立人物立绘目录失败: {e}"))?;
+
+    let total = targets.len() as u32;
+    let mut done = 0u32;
+    for target in targets {
+        if PORTRAIT.stopped() {
+            return Ok(());
+        }
+        let _ = sink.add(PortraitBatchProgress {
+            done,
+            total,
+            current: target.name.clone(),
+            finished: None,
+        });
+        let prof = character_portrait_profile(
+            path.clone(),
+            book_id,
+            target.name.clone(),
+            target.aliases,
+        )?;
+        let prompt = portrait_prompt(&prof.person, &prof.scene, &prof.cues)?;
+        let tmp_path = match render(&PORTRAIT, &prompt, prof.seed, &mut |_| {}) {
+            Ok(p) => p,
+            Err(_) if PORTRAIT.stopped() => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let stem = portrait_stem(&target.name);
+        let dst = dir.join(format!("{stem}.png"));
+        if std::fs::rename(&tmp_path, &dst).is_err() {
+            let copied = std::fs::copy(&tmp_path, &dst);
+            let _ = std::fs::remove_file(&tmp_path);
+            copied.map_err(|e| format!("保存人物立绘失败: {e}"))?;
+        }
+        let _ = std::fs::write(dir.join(format!("{stem}.name")), target.name.as_bytes());
+        let head = detect_and_save_head(&dir, &stem, &dst);
+        done += 1;
+        let _ = sink.add(PortraitBatchProgress {
+            done,
+            total,
+            current: target.name.clone(),
+            finished: Some(CharacterPortrait {
+                name: target.name,
+                path: dst.display().to_string(),
+                head,
+            }),
+        });
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone)]

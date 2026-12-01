@@ -13,10 +13,12 @@ import 'tics_page.dart';
 import 'pace_page.dart';
 import 'plate_page.dart';
 import 'platform_support.dart';
+import 'portrait_page.dart';
 import 'reader_state.dart';
 import 'search_index_page.dart';
 import 'src/rust/api/ai.dart';
 import 'src/rust/api/book.dart';
+import 'src/rust/api/image.dart';
 import 'text_cleanup_page.dart';
 import 'theme.dart';
 import 'youshu_reviews.dart';
@@ -51,6 +53,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
   AiStatus? _ai;
   List<BookAnnotation> _annotations = const [];
   Set<int> _completedChapters = const {};
+  int _portraitCount = 0;
   RelationshipStructureInfo? _relationship;
   bool _relationshipLoading = false;
   bool _openingReader = false;
@@ -85,6 +88,11 @@ class _BookDetailPageState extends State<BookDetailPage> {
       final aiFuture = AppPlatformSupport.hasAiEngine
           ? aiStatus().then<AiStatus?>((v) => v).catchError((_) => null)
           : Future<AiStatus?>.value(null);
+      final portraitsFuture = AppPlatformSupport.hasImageGen
+          ? listCharacterPortraits(
+              bookId: widget.book.id,
+            ).then((v) => v.length).catchError((_) => 0)
+          : Future<int>.value(0);
       final results = await Future.wait<Object>([
         openBook(path: widget.book.path),
         indexStatus(path: widget.book.path, bookId: widget.book.id),
@@ -92,12 +100,14 @@ class _BookDetailPageState extends State<BookDetailPage> {
       ]);
       final completed = await completedFuture;
       final ai = await aiFuture;
+      final portraitCount = await portraitsFuture;
       if (!mounted) return;
       setState(() {
         _info = results[0] as BookInfo;
         _index = results[1] as IndexStatus;
         _annotations = results[2] as List<BookAnnotation>;
         _ai = ai;
+        _portraitCount = portraitCount;
         _completedChapters = completed.map((value) => value.toInt()).toSet();
         _error = null;
       });
@@ -647,7 +657,24 @@ class _BookDetailPageState extends State<BookDetailPage> {
                   reader: widget.reader,
                   settings: widget.settings,
                   chapters: info.chapters,
+                  lastReadChapter: widget.book.lastOpenedAt == null
+                      ? null
+                      : info.lastChapter.toInt(),
+                  completedChapters: _completedChapters,
                   onOpenChapter: _read,
+                ),
+              ),
+            ),
+            _line(t),
+            _entry(
+              t,
+              icon: Icons.portrait_outlined,
+              title: '人物立绘',
+              subtitle: _portraitCount == 0 ? null : '已生成 $_portraitCount 人',
+              onTap: () => _open(
+                PortraitPage(
+                  book: widget.book,
+                  settings: widget.settings,
                 ),
               ),
             ),

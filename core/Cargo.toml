@@ -16,6 +16,7 @@ scraper = "0.27.0"
 serde_json_path = "0.7.2"
 ureq = { version = "3.3.0", features = ["gzip"] }
 ego-tree = "0.11.0"
+png = "0.17"
 
 [[bin]]
 name = "diagnose"

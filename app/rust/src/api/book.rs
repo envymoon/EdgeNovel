@@ -1550,11 +1550,12 @@ pub(crate) fn scan_cached(
         }
     }
     // Anyone the reader took off the graph is left out of the scan itself, and
-    // the seats go by the usual rules to whoever is left.
+    // anyone the reader manually added is injected so they get real counts and edges.
     let removed = with_store!(s => s.removed_people(book_id)).unwrap_or_default();
+    let added = with_store!(s => s.added_people(book_id)).unwrap_or_default();
     let guard = cache().read().unwrap();
     let l = guard.get(path).ok_or("书未打开")?;
-    let cast = novel_core::cast::scan_without(&l.text, &l.chapters, upto, &removed);
+    let cast = novel_core::cast::scan_with_overrides(&l.text, &l.chapters, upto, &removed, &added);
     if let Ok(json) = serde_json::to_string(&cast) {
         let _ = with_store!(s => s.set_cast_cache(book_id, upto as i64, total, &json));
     }
@@ -1562,7 +1563,7 @@ pub(crate) fn scan_cached(
 }
 
 /// Who is not a person here: the model's verdicts, and anyone the reader took
-/// off the graph by hand, which outrank them.
+/// off or manually added to the graph, which outrank them.
 fn verdicts_of(book_id: i64) -> Result<HashMap<String, bool>, String> {
     let mut verdicts: HashMap<String, bool> = with_store!(s => s.name_verdicts(book_id))
         .unwrap_or_default()
@@ -1570,6 +1571,9 @@ fn verdicts_of(book_id: i64) -> Result<HashMap<String, bool>, String> {
         .collect();
     for name in with_store!(s => s.removed_people(book_id)).unwrap_or_default() {
         verdicts.insert(name, false);
+    }
+    for name in with_store!(s => s.added_people(book_id)).unwrap_or_default() {
+        verdicts.insert(name, true);
     }
     Ok(verdicts)
 }
@@ -1603,6 +1607,57 @@ pub fn remove_person(
     }
     with_store!(s => s.set_removed_person(book_id, &name, removed))
         .map_err(|e| format!("保存失败: {e}"))?;
+    if removed {
+        let _ = with_store!(s => s.set_added_person(book_id, &name, false));
+    }
+    with_store!(s => s.drop_cast_cache(book_id))
+}
+
+/// Manually add a character to a book's cast graph. Rejects names that do not
+/// appear anywhere in the book text or are already present on the graph.
+pub fn add_person(
+    path: String,
+    book_id: i64,
+    up_to_chapter: i64,
+    name: String,
+    top: u32,
+) -> Result<(), String> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err("请输入人物名字".into());
+    }
+    ensure_loaded(&path)?;
+
+    // Check if the character already exists on the current graph (or was already added).
+    let added = with_store!(s => s.added_people(book_id)).unwrap_or_default();
+    if added.iter().any(|a| a == &name) {
+        return Err("该人物已存在，无需重复添加".into());
+    }
+    let current = cast_graph(path.clone(), book_id, up_to_chapter, top)?;
+    if current
+        .people
+        .iter()
+        .any(|p| p.name == name || p.aliases.iter().any(|a| a == &name))
+    {
+        return Err("该人物已存在，无需重复添加".into());
+    }
+
+    // Verify the name appears at least once in the full book body.
+    let exists_in_text = {
+        let guard = cache().read().unwrap();
+        let l = guard.get(&path).ok_or("书未打开")?;
+        l.chapters
+            .iter()
+            .any(|ch| l.text[ch.body_start..ch.span.end].contains(&name))
+    };
+    if !exists_in_text {
+        return Err("全文中未找到该人物名字".into());
+    }
+
+    with_store!(s => s.set_removed_person(book_id, &name, false))
+        .map_err(|e| format!("保存失败: {e}"))?;
+    with_store!(s => s.set_added_person(book_id, &name, true))
+        .map_err(|e| format!("保存失败: {e}"))?;
     with_store!(s => s.drop_cast_cache(book_id))
 }
 
@@ -1612,13 +1667,20 @@ pub fn removed_people(book_id: i64) -> Result<Vec<String>, String> {
 }
 
 /// Who of the scanned cast the reader sees: the first `top` the model has not
-/// thrown out, in the graph's own order, so 3 or 5 is the head of the ten and
-/// a word thrown out leaves its slot empty rather than calling in an eleventh.
-fn shown(cast: &novel_core::cast::Cast, verdicts: &HashMap<String, bool>, top: u32) -> Vec<bool> {
+/// thrown out, in the graph's own order, plus anyone the reader manually added.
+fn shown(
+    cast: &novel_core::cast::Cast,
+    verdicts: &HashMap<String, bool>,
+    added: &[String],
+    top: u32,
+) -> Vec<bool> {
     let mut seated = 0;
     cast.people
         .iter()
         .map(|p| {
+            if added.iter().any(|a| a == &p.name) {
+                return true;
+            }
             let keep = *verdicts.get(&p.name).unwrap_or(&true) && seated < top as usize;
             if keep {
                 seated += 1;
@@ -1643,6 +1705,7 @@ pub fn cast_graph(
     let (cast, upto) = scan_cached(&path, book_id, up_to_chapter)?;
 
     let verdicts = verdicts_of(book_id)?;
+    let added = with_store!(s => s.added_people(book_id)).unwrap_or_default();
     let summaries: HashMap<(String, String), String> =
         with_store!(s => s.relation_summaries(book_id))
             .unwrap_or_default()
@@ -1656,7 +1719,7 @@ pub fn cast_graph(
     let sources = background_sources(book_id)?;
 
     // Renumber around anyone the model threw out, and anyone past `top`.
-    let keep = shown(&cast, &verdicts, top);
+    let keep = shown(&cast, &verdicts, &added, top);
     let mut remap = vec![usize::MAX; cast.people.len()];
     let mut people: Vec<CastPerson> = Vec::new();
     for (i, p) in cast.people.iter().enumerate() {
@@ -1868,6 +1931,20 @@ pub(crate) fn plate_context(book_id: i64) -> Result<(Vec<String>, usize), String
     Ok((tags, chapter.max(0) as usize))
 }
 
+/// Extract a single character's visual traits and book genre tags for 人物立绘.
+pub(crate) fn character_portrait_features(
+    path: &str,
+    book_id: i64,
+    names: &[String],
+) -> Result<(Vec<String>, novel_core::interlude::CharacterProfile), String> {
+    ensure_loaded(path)?;
+    let (tags, _) = plate_context(book_id)?;
+    let guard = cache().read().unwrap();
+    let l = guard.get(path).ok_or("书未打开")?;
+    let profile = novel_core::interlude::character_profile(&l.text, &l.chapters, names);
+    Ok((tags, profile))
+}
+
 /// How many leads 章间立绘 takes turns between, from the top of the roster.
 const PLATE_LEADS: usize = 8;
 
@@ -2011,7 +2088,8 @@ pub(crate) fn residual_relations(
     // An edge to a word the model threw out is never drawn: 冬日重现's 周围 had
     // five of them summarized for nothing.
     let verdicts = verdicts_of(book_id)?;
-    let seen = shown(&cast, &verdicts, top);
+    let added = with_store!(s => s.added_people(book_id)).unwrap_or_default();
+    let seen = shown(&cast, &verdicts, &added, top);
     let kept = |i: usize| seen[i];
     Ok(cast
         .edges
@@ -2082,7 +2160,8 @@ pub(crate) fn residual_people(
     let sources = background_sources(book_id)?;
     // Anyone the model has already thrown out is not worth a biography.
     let verdicts = verdicts_of(book_id)?;
-    let seen = shown(&cast, &verdicts, top);
+    let added = with_store!(s => s.added_people(book_id)).unwrap_or_default();
+    let seen = shown(&cast, &verdicts, &added, top);
     Ok(cast
         .people
         .iter()

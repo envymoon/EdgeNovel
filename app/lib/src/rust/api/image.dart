@@ -6,9 +6,9 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `at`, `cover_limit`, `cover_prompt`, `cover_word`, `cue_limit`, `draw`, `drop_plates`, `feed`, `file_bytes`, `find_decoder`, `find_engine`, `find_model`, `find_named`, `follow_split`, `image_dir`, `model_files`, `new`, `next_tmp`, `people_tags`, `personal`, `plate_prompt`, `plates_dir`, `plates`, `prompt`, `release`, `render_on`, `render`, `still_prompt`, `stop`, `stopped`, `x`
+// These functions are ignored because they are not marked as `pub`: `at`, `cover_limit`, `cover_prompt`, `cover_word`, `cue_limit`, `detect_and_save_head`, `draw`, `drop_plates`, `feed`, `file_bytes`, `find_decoder`, `find_engine`, `find_model`, `find_named`, `follow_split`, `head_file`, `image_dir`, `model_files`, `new`, `next_tmp`, `people_tags`, `personal`, `plate_prompt`, `plates_dir`, `plates`, `portrait_prompt`, `portrait_stem`, `portraits_dir`, `prompt`, `read_head_crop`, `read_or_detect_head`, `release`, `render_on`, `render`, `still_prompt`, `stop`, `stopped`, `write_head_crop`, `x`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Log`, `Slot`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
 /// Called once at startup with `<app-support>/image`. The engine, the model and
@@ -82,6 +82,83 @@ Future<int> platesDrawn({required PlatformInt64 bookId, required int every}) =>
 Future<void> clearPlates({required PlatformInt64 bookId}) =>
     RustLib.instance.api.crateApiImageClearPlates(bookId: bookId);
 
+/// Collect a character's visual traits from the book text to pre-fill the
+/// 人物立绘 generation dialog.
+Future<PortraitProfile> characterPortraitProfile({
+  required String path,
+  required PlatformInt64 bookId,
+  required String name,
+  required List<String> aliases,
+}) => RustLib.instance.api.crateApiImageCharacterPortraitProfile(
+  path: path,
+  bookId: bookId,
+  name: name,
+  aliases: aliases,
+);
+
+/// All saved character portraits for a book.
+Future<List<CharacterPortrait>> listCharacterPortraits({
+  required PlatformInt64 bookId,
+}) => RustLib.instance.api.crateApiImageListCharacterPortraits(bookId: bookId);
+
+/// Save a manually adjusted head crop for a character's portrait.
+Future<PortraitHeadCrop> setCharacterPortraitHead({
+  required PlatformInt64 bookId,
+  required String name,
+  required double cx,
+  required double cy,
+  required double size,
+}) => RustLib.instance.api.crateApiImageSetCharacterPortraitHead(
+  bookId: bookId,
+  name: name,
+  cx: cx,
+  cy: cy,
+  size: size,
+);
+
+/// Cancel an in-flight character portrait generation (single or batch).
+Future<void> cancelCharacterPortrait() =>
+    RustLib.instance.api.crateApiImageCancelCharacterPortrait();
+
+/// Delete a saved character portrait.
+Future<void> deleteCharacterPortrait({
+  required PlatformInt64 bookId,
+  required String name,
+}) => RustLib.instance.api.crateApiImageDeleteCharacterPortrait(
+  bookId: bookId,
+  name: name,
+);
+
+/// Draw a character portrait from chosen tags, stream progress, and persist
+/// the finished PNG + detected head crop under `<data>/portraits/<book_id>/`.
+Stream<CoverProgress> drawCharacterPortrait({
+  required PlatformInt64 bookId,
+  required String name,
+  required String person,
+  required String scene,
+  required List<String> cues,
+  required int seed,
+}) => RustLib.instance.api.crateApiImageDrawCharacterPortrait(
+  bookId: bookId,
+  name: name,
+  person: person,
+  scene: scene,
+  cues: cues,
+  seed: seed,
+);
+
+/// Batch-draw portraits for a selected list of characters from 人物构成,
+/// reusing the loaded image engine across the batch.
+Stream<PortraitBatchProgress> drawCharacterPortraitsBatch({
+  required String path,
+  required PlatformInt64 bookId,
+  required List<PortraitBatchTarget> targets,
+}) => RustLib.instance.api.crateApiImageDrawCharacterPortraitsBatch(
+  path: path,
+  bookId: bookId,
+  targets: targets,
+);
+
 /// Pause 章间立绘. What is drawn stays.
 Future<void> cancelPlates() => RustLib.instance.api.crateApiImageCancelPlates();
 
@@ -97,6 +174,30 @@ Stream<PlateProgress> drawPlates({
   bookId: bookId,
   every: every,
 );
+
+class CharacterPortrait {
+  final String name;
+  final String path;
+  final PortraitHeadCrop head;
+
+  const CharacterPortrait({
+    required this.name,
+    required this.path,
+    required this.head,
+  });
+
+  @override
+  int get hashCode => name.hashCode ^ path.hashCode ^ head.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CharacterPortrait &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          path == other.path &&
+          head == other.head;
+}
 
 /// The choices, as the cover dialog offers them.
 class CoverChoices {
@@ -288,4 +389,135 @@ class PlateProgress {
           runtimeType == other.runtimeType &&
           done == other.done &&
           total == other.total;
+}
+
+class PortraitBatchProgress {
+  final int done;
+  final int total;
+  final String current;
+  final CharacterPortrait? finished;
+
+  const PortraitBatchProgress({
+    required this.done,
+    required this.total,
+    required this.current,
+    this.finished,
+  });
+
+  @override
+  int get hashCode =>
+      done.hashCode ^ total.hashCode ^ current.hashCode ^ finished.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PortraitBatchProgress &&
+          runtimeType == other.runtimeType &&
+          done == other.done &&
+          total == other.total &&
+          current == other.current &&
+          finished == other.finished;
+}
+
+class PortraitBatchTarget {
+  final String name;
+  final List<String> aliases;
+
+  const PortraitBatchTarget({required this.name, required this.aliases});
+
+  @override
+  int get hashCode => name.hashCode ^ aliases.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PortraitBatchTarget &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          aliases == other.aliases;
+}
+
+class PortraitHeadCrop {
+  /// Normalized center X in `[0.0, 1.0]` relative to image width.
+  final double cx;
+
+  /// Normalized center Y in `[0.0, 1.0]` relative to image height.
+  final double cy;
+
+  /// Square crop side length as a fraction of image width.
+  final double size;
+
+  /// True if auto-detected by the anime face detector or manually confirmed.
+  final bool detected;
+
+  const PortraitHeadCrop({
+    required this.cx,
+    required this.cy,
+    required this.size,
+    required this.detected,
+  });
+
+  @override
+  int get hashCode =>
+      cx.hashCode ^ cy.hashCode ^ size.hashCode ^ detected.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PortraitHeadCrop &&
+          runtimeType == other.runtimeType &&
+          cx == other.cx &&
+          cy == other.cy &&
+          size == other.size &&
+          detected == other.detected;
+}
+
+class PortraitProfile {
+  /// Default person tier label (e.g. "少女", "少年", "成年男性").
+  final String person;
+
+  /// Default world/scene label from the book's genre tags.
+  final String scene;
+
+  /// Extracted visual cue labels (roles, looks, items) ready for cover_prompt.
+  final List<String> cues;
+
+  /// Deterministic seed hashed from the character's name.
+  final int seed;
+
+  /// Existing saved portrait PNG path if already generated.
+  final String? path;
+
+  /// Saved/detected head crop when a portrait already exists.
+  final PortraitHeadCrop? head;
+
+  const PortraitProfile({
+    required this.person,
+    required this.scene,
+    required this.cues,
+    required this.seed,
+    this.path,
+    this.head,
+  });
+
+  @override
+  int get hashCode =>
+      person.hashCode ^
+      scene.hashCode ^
+      cues.hashCode ^
+      seed.hashCode ^
+      path.hashCode ^
+      head.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PortraitProfile &&
+          runtimeType == other.runtimeType &&
+          person == other.person &&
+          scene == other.scene &&
+          cues == other.cues &&
+          seed == other.seed &&
+          path == other.path &&
+          head == other.head;
 }

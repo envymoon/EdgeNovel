@@ -344,6 +344,126 @@ pub fn plan(text: &str, chapters: &[Chapter], leads: &[Vec<String>], every: usiz
     plates
 }
 
+/// Visual traits extracted for one character from the whole book, used as
+/// pre-selected tags for 人物立绘 in 人物构成.
+#[derive(Debug, Clone)]
+pub struct CharacterProfile {
+    /// One of the 8 person labels in `image::PEOPLE` (e.g. "少女", "少年", "成年男性", "老爷爷").
+    pub person: &'static str,
+    /// Best-attested role label (e.g. "剑客", "学生"), at most 1.
+    pub roles: Vec<&'static str>,
+    /// Best-attested look labels (hair colour, hair style, eyes, outfit).
+    pub looks: Vec<&'static str>,
+    /// Best-attested held item (e.g. "剑", "折扇"), at most 1.
+    pub items: Vec<&'static str>,
+    /// Deterministic seed hashed from the character's primary name.
+    pub seed: u32,
+}
+
+const CHILD_CUES: &[&str] = &["小孩", "小女孩", "小男孩", "孩童", "童子", "幼童", "小丫头", "萝莉", "小豆丁"];
+const ADULT_CUES: &[&str] = &["中年", "成熟", "妇人", "少妇", "贵妇", "御姐", "大汉", "壮汉", "大叔", "先生", "夫人", "阿姨"];
+const ELDER_CUES: &[&str] = &["老者", "老人", "老头", "老翁", "老妪", "老婆婆", "老爷爷", "白发苍苍", "年迈", "老迈", "老道", "老太"];
+
+/// Extract a character's visual traits from the full book using the same
+/// anti-bleed attribution rules as 章间立绘, plus age-tier and role voting.
+pub fn character_profile(text: &str, chapters: &[Chapter], names: &[String]) -> CharacterProfile {
+    let primary = names.first().map(String::as_str).unwrap_or("");
+    let seed = fnv(primary);
+    if primary.is_empty() {
+        return CharacterProfile {
+            person: "少年",
+            roles: Vec::new(),
+            looks: Vec::new(),
+            items: Vec::new(),
+            seed,
+        };
+    }
+
+    let leads = vec![names.to_vec()];
+    let girl = sexes(text, chapters, &leads).into_iter().next().flatten();
+    let personal = Triggers::new(VOCABULARY.iter().collect(), |w| {
+        matches!(w.kind, Kind::Look | Kind::Item)
+    });
+    let role_triggers = Triggers::new(VOCABULARY.iter().collect(), |w| w.kind == Kind::Role);
+
+    let mut state = vec![Lead {
+        girl,
+        ..Lead::default()
+    }];
+    let mut role_counts: HashMap<usize, u32> = HashMap::new();
+    let (mut child_v, mut adult_v, mut elder_v) = (0u32, 0u32, 0u32);
+
+    for ch in chapters {
+        for para in body(text, ch).split('\n') {
+            for sent in sentences(para) {
+                if !names.iter().any(|n| !n.is_empty() && sent.contains(n.as_str())) {
+                    continue;
+                }
+                read_sentence(sent, &leads, &mut state, &personal);
+
+                // Count role & age cues only in clauses naming this character without seeing/others bleed.
+                for cl in clauses(sent) {
+                    if !names.iter().any(|n| !n.is_empty() && cl.contains(n.as_str())) {
+                        continue;
+                    }
+                    if SEEING.iter().any(|w| cl.contains(w)) {
+                        continue;
+                    }
+                    role_triggers.each(cl, |ri, _| {
+                        *role_counts.entry(ri).or_insert(0) += 1;
+                    });
+                    if CHILD_CUES.iter().any(|c| cl.contains(c)) {
+                        child_v += 1;
+                    }
+                    if ADULT_CUES.iter().any(|c| cl.contains(c)) {
+                        adult_v += 1;
+                    }
+                    if ELDER_CUES.iter().any(|c| cl.contains(c)) {
+                        elder_v += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    let is_girl = girl.unwrap_or(false);
+    let person = if elder_v >= 3 && elder_v >= adult_v && elder_v >= child_v {
+        if is_girl { "老婆婆" } else { "老爷爷" }
+    } else if child_v >= 3 && child_v > adult_v {
+        if is_girl { "小女孩" } else { "小男孩" }
+    } else if adult_v >= 4 {
+        if is_girl { "成年女性" } else { "成年男性" }
+    } else if is_girl {
+        "少女"
+    } else {
+        "少年"
+    };
+
+    let roles = role_counts
+        .into_iter()
+        .filter(|(_, n)| *n >= 2)
+        .max_by_key(|(ri, n)| (*n, std::cmp::Reverse(*ri)))
+        .map(|(ri, _)| vec![role_triggers.words[ri].label])
+        .unwrap_or_default();
+
+    let looks: Vec<&'static str> = state[0].looks().into_iter().map(|w| w.label).collect();
+    let items: Vec<&'static str> = state[0]
+        .items
+        .iter()
+        .filter(|(_, n)| **n >= 2)
+        .max_by_key(|(i, n)| (**n, std::cmp::Reverse(**i)))
+        .map(|(i, _)| vec![VOCABULARY[*i].label])
+        .unwrap_or_default();
+
+    CharacterProfile {
+        person,
+        roles,
+        looks,
+        items,
+        seed,
+    }
+}
+
 fn body<'t>(text: &'t str, ch: &Chapter) -> &'t str {
     &text[ch.body_start.min(ch.span.end)..ch.span.end]
 }

@@ -1,3 +1,4 @@
+pub mod animeface;
 pub mod book;
 pub mod cast;
 pub mod chapters;
