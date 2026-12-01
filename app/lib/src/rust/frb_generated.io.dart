@@ -36,6 +36,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RustStreamSink<AvatarBatchProgress>
+  dco_decode_StreamSink_avatar_batch_progress_Sse(dynamic raw);
+
+  @protected
   RustStreamSink<CoverProgress> dco_decode_StreamSink_cover_progress_Sse(
     dynamic raw,
   );
@@ -67,10 +71,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RustStreamSink<PlateProgress> dco_decode_StreamSink_plate_progress_Sse(
     dynamic raw,
   );
-
-  @protected
-  RustStreamSink<PortraitBatchProgress>
-  dco_decode_StreamSink_portrait_batch_progress_Sse(dynamic raw);
 
   @protected
   RustStreamSink<RelabelProgress> dco_decode_StreamSink_relabel_progress_Sse(
@@ -118,6 +118,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AuthorTics dco_decode_author_tics(dynamic raw);
 
   @protected
+  AvatarBatchProgress dco_decode_avatar_batch_progress(dynamic raw);
+
+  @protected
+  AvatarBatchTarget dco_decode_avatar_batch_target(dynamic raw);
+
+  @protected
   BookAnnotation dco_decode_book_annotation(dynamic raw);
 
   @protected
@@ -145,7 +151,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_box_autoadd_bool(dynamic raw);
 
   @protected
-  CharacterPortrait dco_decode_box_autoadd_character_portrait(dynamic raw);
+  CharacterAvatar dco_decode_box_autoadd_character_avatar(dynamic raw);
 
   @protected
   DayRecord dco_decode_box_autoadd_day_record(dynamic raw);
@@ -158,9 +164,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PaceSpeed dco_decode_box_autoadd_pace_speed(dynamic raw);
-
-  @protected
-  PortraitHeadCrop dco_decode_box_autoadd_portrait_head_crop(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
@@ -193,7 +196,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChapterPaceInfo dco_decode_chapter_pace_info(dynamic raw);
 
   @protected
-  CharacterPortrait dco_decode_character_portrait(dynamic raw);
+  CharacterAvatar dco_decode_character_avatar(dynamic raw);
 
   @protected
   CleanupGroup dco_decode_cleanup_group(dynamic raw);
@@ -271,6 +274,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<AskBookSource> dco_decode_list_ask_book_source(dynamic raw);
 
   @protected
+  List<AvatarBatchTarget> dco_decode_list_avatar_batch_target(dynamic raw);
+
+  @protected
   List<BookAnnotation> dco_decode_list_book_annotation(dynamic raw);
 
   @protected
@@ -295,7 +301,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ChapterPaceInfo> dco_decode_list_chapter_pace_info(dynamic raw);
 
   @protected
-  List<CharacterPortrait> dco_decode_list_character_portrait(dynamic raw);
+  List<CharacterAvatar> dco_decode_list_character_avatar(dynamic raw);
 
   @protected
   List<CleanupGroup> dco_decode_list_cleanup_group(dynamic raw);
@@ -335,9 +341,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PlateItem> dco_decode_list_plate_item(dynamic raw);
-
-  @protected
-  List<PortraitBatchTarget> dco_decode_list_portrait_batch_target(dynamic raw);
 
   @protected
   Int32List dco_decode_list_prim_i_32_strict(dynamic raw);
@@ -412,7 +415,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
 
   @protected
-  CharacterPortrait? dco_decode_opt_box_autoadd_character_portrait(dynamic raw);
+  CharacterAvatar? dco_decode_opt_box_autoadd_character_avatar(dynamic raw);
 
   @protected
   DayRecord? dco_decode_opt_box_autoadd_day_record(dynamic raw);
@@ -425,9 +428,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PaceSpeed? dco_decode_opt_box_autoadd_pace_speed(dynamic raw);
-
-  @protected
-  PortraitHeadCrop? dco_decode_opt_box_autoadd_portrait_head_crop(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
@@ -464,18 +464,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlateProgress dco_decode_plate_progress(dynamic raw);
-
-  @protected
-  PortraitBatchProgress dco_decode_portrait_batch_progress(dynamic raw);
-
-  @protected
-  PortraitBatchTarget dco_decode_portrait_batch_target(dynamic raw);
-
-  @protected
-  PortraitHeadCrop dco_decode_portrait_head_crop(dynamic raw);
-
-  @protected
-  PortraitProfile dco_decode_portrait_profile(dynamic raw);
 
   @protected
   ReadingEvent dco_decode_reading_event(dynamic raw);
@@ -567,6 +555,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RustStreamSink<AvatarBatchProgress>
+  sse_decode_StreamSink_avatar_batch_progress_Sse(SseDeserializer deserializer);
+
+  @protected
   RustStreamSink<CoverProgress> sse_decode_StreamSink_cover_progress_Sse(
     SseDeserializer deserializer,
   );
@@ -598,12 +590,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RustStreamSink<PlateProgress> sse_decode_StreamSink_plate_progress_Sse(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  RustStreamSink<PortraitBatchProgress>
-  sse_decode_StreamSink_portrait_batch_progress_Sse(
     SseDeserializer deserializer,
   );
 
@@ -657,6 +643,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AuthorTics sse_decode_author_tics(SseDeserializer deserializer);
 
   @protected
+  AvatarBatchProgress sse_decode_avatar_batch_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AvatarBatchTarget sse_decode_avatar_batch_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BookAnnotation sse_decode_book_annotation(SseDeserializer deserializer);
 
   @protected
@@ -684,7 +680,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
-  CharacterPortrait sse_decode_box_autoadd_character_portrait(
+  CharacterAvatar sse_decode_box_autoadd_character_avatar(
     SseDeserializer deserializer,
   );
 
@@ -699,11 +695,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PaceSpeed sse_decode_box_autoadd_pace_speed(SseDeserializer deserializer);
-
-  @protected
-  PortraitHeadCrop sse_decode_box_autoadd_portrait_head_crop(
-    SseDeserializer deserializer,
-  );
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
@@ -736,7 +727,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChapterPaceInfo sse_decode_chapter_pace_info(SseDeserializer deserializer);
 
   @protected
-  CharacterPortrait sse_decode_character_portrait(SseDeserializer deserializer);
+  CharacterAvatar sse_decode_character_avatar(SseDeserializer deserializer);
 
   @protected
   CleanupGroup sse_decode_cleanup_group(SseDeserializer deserializer);
@@ -818,6 +809,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<AvatarBatchTarget> sse_decode_list_avatar_batch_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<BookAnnotation> sse_decode_list_book_annotation(
     SseDeserializer deserializer,
   );
@@ -850,7 +846,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<CharacterPortrait> sse_decode_list_character_portrait(
+  List<CharacterAvatar> sse_decode_list_character_avatar(
     SseDeserializer deserializer,
   );
 
@@ -902,11 +898,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PlateItem> sse_decode_list_plate_item(SseDeserializer deserializer);
-
-  @protected
-  List<PortraitBatchTarget> sse_decode_list_portrait_batch_target(
-    SseDeserializer deserializer,
-  );
 
   @protected
   Int32List sse_decode_list_prim_i_32_strict(SseDeserializer deserializer);
@@ -985,7 +976,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
-  CharacterPortrait? sse_decode_opt_box_autoadd_character_portrait(
+  CharacterAvatar? sse_decode_opt_box_autoadd_character_avatar(
     SseDeserializer deserializer,
   );
 
@@ -1002,11 +993,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PaceSpeed? sse_decode_opt_box_autoadd_pace_speed(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  PortraitHeadCrop? sse_decode_opt_box_autoadd_portrait_head_crop(
     SseDeserializer deserializer,
   );
 
@@ -1045,22 +1031,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlateProgress sse_decode_plate_progress(SseDeserializer deserializer);
-
-  @protected
-  PortraitBatchProgress sse_decode_portrait_batch_progress(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  PortraitBatchTarget sse_decode_portrait_batch_target(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  PortraitHeadCrop sse_decode_portrait_head_crop(SseDeserializer deserializer);
-
-  @protected
-  PortraitProfile sse_decode_portrait_profile(SseDeserializer deserializer);
 
   @protected
   ReadingEvent sse_decode_reading_event(SseDeserializer deserializer);
@@ -1164,6 +1134,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_avatar_batch_progress_Sse(
+    RustStreamSink<AvatarBatchProgress> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_cover_progress_Sse(
     RustStreamSink<CoverProgress> self,
     SseSerializer serializer,
@@ -1202,12 +1178,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_StreamSink_plate_progress_Sse(
     RustStreamSink<PlateProgress> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_StreamSink_portrait_batch_progress_Sse(
-    RustStreamSink<PortraitBatchProgress> self,
     SseSerializer serializer,
   );
 
@@ -1269,6 +1239,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_author_tics(AuthorTics self, SseSerializer serializer);
 
   @protected
+  void sse_encode_avatar_batch_progress(
+    AvatarBatchProgress self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_avatar_batch_target(
+    AvatarBatchTarget self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_book_annotation(
     BookAnnotation self,
     SseSerializer serializer,
@@ -1305,8 +1287,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
 
   @protected
-  void sse_encode_box_autoadd_character_portrait(
-    CharacterPortrait self,
+  void sse_encode_box_autoadd_character_avatar(
+    CharacterAvatar self,
     SseSerializer serializer,
   );
 
@@ -1328,12 +1310,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_pace_speed(
     PaceSpeed self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_portrait_head_crop(
-    PortraitHeadCrop self,
     SseSerializer serializer,
   );
 
@@ -1371,8 +1347,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_character_portrait(
-    CharacterPortrait self,
+  void sse_encode_character_avatar(
+    CharacterAvatar self,
     SseSerializer serializer,
   );
 
@@ -1467,6 +1443,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_avatar_batch_target(
+    List<AvatarBatchTarget> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_book_annotation(
     List<BookAnnotation> self,
     SseSerializer serializer,
@@ -1512,8 +1494,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_character_portrait(
-    List<CharacterPortrait> self,
+  void sse_encode_list_character_avatar(
+    List<CharacterAvatar> self,
     SseSerializer serializer,
   );
 
@@ -1586,12 +1568,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_plate_item(
     List<PlateItem> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_portrait_batch_target(
-    List<PortraitBatchTarget> self,
     SseSerializer serializer,
   );
 
@@ -1710,8 +1686,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
 
   @protected
-  void sse_encode_opt_box_autoadd_character_portrait(
-    CharacterPortrait? self,
+  void sse_encode_opt_box_autoadd_character_avatar(
+    CharacterAvatar? self,
     SseSerializer serializer,
   );
 
@@ -1733,12 +1709,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_pace_speed(
     PaceSpeed? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_portrait_head_crop(
-    PortraitHeadCrop? self,
     SseSerializer serializer,
   );
 
@@ -1780,30 +1750,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_plate_progress(PlateProgress self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_portrait_batch_progress(
-    PortraitBatchProgress self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_portrait_batch_target(
-    PortraitBatchTarget self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_portrait_head_crop(
-    PortraitHeadCrop self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_portrait_profile(
-    PortraitProfile self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_reading_event(ReadingEvent self, SseSerializer serializer);

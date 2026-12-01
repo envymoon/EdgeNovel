@@ -13,12 +13,10 @@ import 'tics_page.dart';
 import 'pace_page.dart';
 import 'plate_page.dart';
 import 'platform_support.dart';
-import 'portrait_page.dart';
 import 'reader_state.dart';
 import 'search_index_page.dart';
 import 'src/rust/api/ai.dart';
 import 'src/rust/api/book.dart';
-import 'src/rust/api/image.dart';
 import 'text_cleanup_page.dart';
 import 'theme.dart';
 import 'youshu_reviews.dart';
@@ -53,7 +51,6 @@ class _BookDetailPageState extends State<BookDetailPage> {
   AiStatus? _ai;
   List<BookAnnotation> _annotations = const [];
   Set<int> _completedChapters = const {};
-  int _portraitCount = 0;
   RelationshipStructureInfo? _relationship;
   bool _relationshipLoading = false;
   bool _openingReader = false;
@@ -88,11 +85,6 @@ class _BookDetailPageState extends State<BookDetailPage> {
       final aiFuture = AppPlatformSupport.hasAiEngine
           ? aiStatus().then<AiStatus?>((v) => v).catchError((_) => null)
           : Future<AiStatus?>.value(null);
-      final portraitsFuture = AppPlatformSupport.hasImageGen
-          ? listCharacterPortraits(
-              bookId: widget.book.id,
-            ).then((v) => v.length).catchError((_) => 0)
-          : Future<int>.value(0);
       final results = await Future.wait<Object>([
         openBook(path: widget.book.path),
         indexStatus(path: widget.book.path, bookId: widget.book.id),
@@ -100,14 +92,12 @@ class _BookDetailPageState extends State<BookDetailPage> {
       ]);
       final completed = await completedFuture;
       final ai = await aiFuture;
-      final portraitCount = await portraitsFuture;
       if (!mounted) return;
       setState(() {
         _info = results[0] as BookInfo;
         _index = results[1] as IndexStatus;
         _annotations = results[2] as List<BookAnnotation>;
         _ai = ai;
-        _portraitCount = portraitCount;
         _completedChapters = completed.map((value) => value.toInt()).toSet();
         _error = null;
       });
@@ -630,6 +620,99 @@ class _BookDetailPageState extends State<BookDetailPage> {
     return '已就绪';
   }
 
+  Future<void> _openWebNovelLandmine(ReadingTheme t) async {
+    final question = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: t.background,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 16, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '网文排雷',
+                      style: TextStyle(
+                        color: t.text,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '选择雷点后将跳转至「问问挚阅」结合全书索引核查原文。',
+                      style: TextStyle(color: t.muted, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: t.outline),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  itemCount: webNovelLandmineItems.length,
+                  separatorBuilder: (_, _) => Divider(
+                    height: 1,
+                    indent: 20,
+                    endIndent: 20,
+                    color: t.muted.withValues(alpha: 0.12),
+                  ),
+                  itemBuilder: (_, i) {
+                    final item = webNovelLandmineItems[i];
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 2,
+                      ),
+                      title: Text(
+                        item.$1,
+                        style: TextStyle(
+                          color: t.text,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      subtitle: Text(
+                        item.$2,
+                        style: TextStyle(color: t.muted, fontSize: 11.5),
+                      ),
+                      trailing: Icon(
+                        Icons.chevron_right,
+                        color: t.muted,
+                        size: 18,
+                      ),
+                      onTap: () => Navigator.pop(sheetContext, item.$3),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (question == null || !mounted) return;
+    await _open(
+      AskBookPage(
+        book: widget.book,
+        reader: widget.reader,
+        settings: widget.settings,
+        onOpenChapter: _read,
+        initialQuestion: question,
+      ),
+    );
+  }
+
   Widget _reportEntries(ReadingTheme t, BookInfo info) {
     final summaryCount = info.chapters
         .where((c) => (c.summary ?? '').trim().isNotEmpty)
@@ -666,19 +749,6 @@ class _BookDetailPageState extends State<BookDetailPage> {
               ),
             ),
             _line(t),
-            _entry(
-              t,
-              icon: Icons.portrait_outlined,
-              title: '人物立绘',
-              subtitle: _portraitCount == 0 ? null : '已生成 $_portraitCount 人',
-              onTap: () => _open(
-                PortraitPage(
-                  book: widget.book,
-                  settings: widget.settings,
-                ),
-              ),
-            ),
-            _line(t),
           ],
           if (AppPlatformSupport.hasAiEngine) ...[
             _entry(
@@ -694,6 +764,14 @@ class _BookDetailPageState extends State<BookDetailPage> {
                   onOpenChapter: _read,
                 ),
               ),
+            ),
+            _line(t),
+            _entry(
+              t,
+              icon: Icons.shield_outlined,
+              title: '网文排雷',
+              subtitle: '绿帽 · 非处 · 文抄公 · 圣母 · 舔狗 · 虐主',
+              onTap: () => _openWebNovelLandmine(t),
             ),
             _line(t),
             _entry(

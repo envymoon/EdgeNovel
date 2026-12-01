@@ -159,7 +159,7 @@ class _CoverGeneratorState extends State<_CoverGenerator> {
   }
 
   void _close([String? chosen]) {
-    if (_drawing) unawaited(cancelCover());
+    unawaited(cancelCover());
     _sub?.cancel();
     _sub = null;
     for (final d in _drafts) {
@@ -192,6 +192,8 @@ class _CoverGeneratorState extends State<_CoverGenerator> {
   @override
   void dispose() {
     _sub?.cancel();
+    _sub = null;
+    unawaited(cancelCover());
     super.dispose();
   }
 

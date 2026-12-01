@@ -54,15 +54,22 @@ static void stop_now() {
     }
 }
 
+extern "C" void edge_sd_release(void);
+
 // iOS refuses GPU work from an app behind the screen: a picture on the GPU
 // stops when the app goes there, and one moved to the CPU for it stops when
 // the app is back, so that src/api/image.rs draws it again where it belongs.
+// Also drop any idle kept engine when entering background so iOS Jetsam does
+// not kill the app for holding ~1 GB of resident weights off screen.
 static void moved(bool background) {
     g_background = background;
     const int where = g_where.load();
     if ((background && where == 1) || (!background && where == 2)) {
         g_cancel = true;
         stop_now();
+    }
+    if (background) {
+        edge_sd_release();
     }
 }
 
@@ -90,6 +97,12 @@ static void watch_app() {
                                 moved(false);
                             }];
         }
+        [center addObserverForName:@"UIApplicationDidReceiveMemoryWarningNotification"
+                            object:nil
+                             queue:nil
+                        usingBlock:^(NSNotification *) {
+                            edge_sd_release();
+                        }];
     });
 }
 

@@ -38,7 +38,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 382418081;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1372601116;
 
 // Section: executor
 
@@ -399,7 +399,7 @@ fn wire__crate__api__book__cache_usage_impl(
         },
     )
 }
-fn wire__crate__api__image__cancel_character_portrait_impl(
+fn wire__crate__api__image__cancel_character_avatars_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -407,7 +407,7 @@ fn wire__crate__api__image__cancel_character_portrait_impl(
 ) {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "cancel_character_portrait",
+            debug_name: "cancel_character_avatars",
             port: Some(port_),
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
@@ -425,7 +425,7 @@ fn wire__crate__api__image__cancel_character_portrait_impl(
             move |context| {
                 transform_result_sse::<_, ()>((move || {
                     let output_ok = Result::<_, ()>::Ok({
-                        crate::api::image::cancel_character_portrait();
+                        crate::api::image::cancel_character_avatars();
                     })?;
                     Ok(output_ok)
                 })())
@@ -948,47 +948,6 @@ fn wire__crate__api__book__chapter_paragraphs_impl(
         },
     )
 }
-fn wire__crate__api__image__character_portrait_profile_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "character_portrait_profile",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_path = <String>::sse_decode(&mut deserializer);
-            let api_book_id = <i64>::sse_decode(&mut deserializer);
-            let api_name = <String>::sse_decode(&mut deserializer);
-            let api_aliases = <Vec<String>>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| {
-                transform_result_sse::<_, String>((move || {
-                    let output_ok = crate::api::image::character_portrait_profile(
-                        api_path,
-                        api_book_id,
-                        api_name,
-                        api_aliases,
-                    )?;
-                    Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
 fn wire__crate__api__book__clear_book_cover_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1390,7 +1349,7 @@ fn wire__crate__api__stats__delete_book_stats_impl(
         },
     )
 }
-fn wire__crate__api__image__delete_character_portrait_impl(
+fn wire__crate__api__image__delete_character_avatar_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1398,7 +1357,7 @@ fn wire__crate__api__image__delete_character_portrait_impl(
 ) {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "delete_character_portrait",
+            debug_name: "delete_character_avatar",
             port: Some(port_),
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
@@ -1418,7 +1377,7 @@ fn wire__crate__api__image__delete_character_portrait_impl(
             move |context| {
                 transform_result_sse::<_, String>((move || {
                     let output_ok =
-                        crate::api::image::delete_character_portrait(api_book_id, api_name)?;
+                        crate::api::image::delete_character_avatar(api_book_id, api_name)?;
                     Ok(output_ok)
                 })())
             }
@@ -1879,7 +1838,7 @@ fn wire__crate__api__source__download_book_impl(
         },
     )
 }
-fn wire__crate__api__image__draw_character_portrait_impl(
+fn wire__crate__api__image__draw_character_avatars_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1887,57 +1846,7 @@ fn wire__crate__api__image__draw_character_portrait_impl(
 ) {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "draw_character_portrait",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_book_id = <i64>::sse_decode(&mut deserializer);
-            let api_name = <String>::sse_decode(&mut deserializer);
-            let api_person = <String>::sse_decode(&mut deserializer);
-            let api_scene = <String>::sse_decode(&mut deserializer);
-            let api_cues = <Vec<String>>::sse_decode(&mut deserializer);
-            let api_seed = <u32>::sse_decode(&mut deserializer);
-            let api_sink = <StreamSink<
-                crate::api::image::CoverProgress,
-                flutter_rust_bridge::for_generated::SseCodec,
-            >>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| {
-                transform_result_sse::<_, String>((move || {
-                    let output_ok = crate::api::image::draw_character_portrait(
-                        api_book_id,
-                        api_name,
-                        api_person,
-                        api_scene,
-                        api_cues,
-                        api_seed,
-                        api_sink,
-                    )?;
-                    Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
-fn wire__crate__api__image__draw_character_portraits_batch_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "draw_character_portraits_batch",
+            debug_name: "draw_character_avatars",
             port: Some(port_),
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
@@ -1954,15 +1863,15 @@ fn wire__crate__api__image__draw_character_portraits_batch_impl(
             let api_path = <String>::sse_decode(&mut deserializer);
             let api_book_id = <i64>::sse_decode(&mut deserializer);
             let api_targets =
-                <Vec<crate::api::image::PortraitBatchTarget>>::sse_decode(&mut deserializer);
+                <Vec<crate::api::image::AvatarBatchTarget>>::sse_decode(&mut deserializer);
             let api_sink = <StreamSink<
-                crate::api::image::PortraitBatchProgress,
+                crate::api::image::AvatarBatchProgress,
                 flutter_rust_bridge::for_generated::SseCodec,
             >>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
-                    let output_ok = crate::api::image::draw_character_portraits_batch(
+                    let output_ok = crate::api::image::draw_character_avatars(
                         api_path,
                         api_book_id,
                         api_targets,
@@ -2903,7 +2812,7 @@ fn wire__crate__api__book__list_books_impl(
         },
     )
 }
-fn wire__crate__api__image__list_character_portraits_impl(
+fn wire__crate__api__image__list_character_avatars_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2911,7 +2820,7 @@ fn wire__crate__api__image__list_character_portraits_impl(
 ) {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "list_character_portraits",
+            debug_name: "list_character_avatars",
             port: Some(port_),
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
@@ -2930,7 +2839,7 @@ fn wire__crate__api__image__list_character_portraits_impl(
             move |context| {
                 transform_result_sse::<_, ()>((move || {
                     let output_ok = Result::<_, ()>::Ok(
-                        crate::api::image::list_character_portraits(api_book_id),
+                        crate::api::image::list_character_avatars(api_book_id),
                     )?;
                     Ok(output_ok)
                 })())
@@ -3532,6 +3441,49 @@ fn wire__crate__api__stats__reading_insights_impl(
             move |context| {
                 transform_result_sse::<_, String>((move || {
                     let output_ok = crate::api::stats::reading_insights(api_tz_secs)?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__image__redraw_character_avatar_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "redraw_character_avatar",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            let api_book_id = <i64>::sse_decode(&mut deserializer);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            let api_aliases = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_seed = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::image::redraw_character_avatar(
+                        api_path,
+                        api_book_id,
+                        api_name,
+                        api_aliases,
+                        api_seed,
+                    )?;
                     Ok(output_ok)
                 })())
             }
@@ -4216,49 +4168,6 @@ fn wire__crate__api__book__set_book_pinned_impl(
             move |context| {
                 transform_result_sse::<_, String>((move || {
                     let output_ok = crate::api::book::set_book_pinned(api_book_id, api_pinned)?;
-                    Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
-fn wire__crate__api__image__set_character_portrait_head_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "set_character_portrait_head",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_book_id = <i64>::sse_decode(&mut deserializer);
-            let api_name = <String>::sse_decode(&mut deserializer);
-            let api_cx = <f32>::sse_decode(&mut deserializer);
-            let api_cy = <f32>::sse_decode(&mut deserializer);
-            let api_size = <f32>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| {
-                transform_result_sse::<_, String>((move || {
-                    let output_ok = crate::api::image::set_character_portrait_head(
-                        api_book_id,
-                        api_name,
-                        api_cx,
-                        api_cy,
-                        api_size,
-                    )?;
                     Ok(output_ok)
                 })())
             }
@@ -5068,6 +4977,19 @@ impl SseDecode
 }
 
 impl SseDecode
+    for StreamSink<
+        crate::api::image::AvatarBatchProgress,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return StreamSink::deserialize(inner);
+    }
+}
+
+impl SseDecode
     for StreamSink<crate::api::image::CoverProgress, flutter_rust_bridge::for_generated::SseCodec>
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -5132,19 +5054,6 @@ impl SseDecode
 
 impl SseDecode
     for StreamSink<crate::api::image::PlateProgress, flutter_rust_bridge::for_generated::SseCodec>
-{
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut inner = <String>::sse_decode(deserializer);
-        return StreamSink::deserialize(inner);
-    }
-}
-
-impl SseDecode
-    for StreamSink<
-        crate::api::image::PortraitBatchProgress,
-        flutter_rust_bridge::for_generated::SseCodec,
-    >
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5347,6 +5256,35 @@ impl SseDecode for crate::api::book::AuthorTics {
             question_per_10k: var_questionPer10K,
             style_tags: var_styleTags,
             items: var_items,
+        };
+    }
+}
+
+impl SseDecode for crate::api::image::AvatarBatchProgress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_done = <u32>::sse_decode(deserializer);
+        let mut var_total = <u32>::sse_decode(deserializer);
+        let mut var_current = <String>::sse_decode(deserializer);
+        let mut var_finished =
+            <Option<crate::api::image::CharacterAvatar>>::sse_decode(deserializer);
+        return crate::api::image::AvatarBatchProgress {
+            done: var_done,
+            total: var_total,
+            current: var_current,
+            finished: var_finished,
+        };
+    }
+}
+
+impl SseDecode for crate::api::image::AvatarBatchTarget {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_aliases = <Vec<String>>::sse_decode(deserializer);
+        return crate::api::image::AvatarBatchTarget {
+            name: var_name,
+            aliases: var_aliases,
         };
     }
 }
@@ -5664,16 +5602,14 @@ impl SseDecode for crate::api::book::ChapterPaceInfo {
     }
 }
 
-impl SseDecode for crate::api::image::CharacterPortrait {
+impl SseDecode for crate::api::image::CharacterAvatar {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_path = <String>::sse_decode(deserializer);
-        let mut var_head = <crate::api::image::PortraitHeadCrop>::sse_decode(deserializer);
-        return crate::api::image::CharacterPortrait {
+        return crate::api::image::CharacterAvatar {
             name: var_name,
             path: var_path,
-            head: var_head,
         };
     }
 }
@@ -6047,6 +5983,20 @@ impl SseDecode for Vec<crate::api::ai::AskBookSource> {
     }
 }
 
+impl SseDecode for Vec<crate::api::image::AvatarBatchTarget> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::image::AvatarBatchTarget>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::book::BookAnnotation> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -6145,13 +6095,13 @@ impl SseDecode for Vec<crate::api::book::ChapterPaceInfo> {
     }
 }
 
-impl SseDecode for Vec<crate::api::image::CharacterPortrait> {
+impl SseDecode for Vec<crate::api::image::CharacterAvatar> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
-            ans_.push(<crate::api::image::CharacterPortrait>::sse_decode(
+            ans_.push(<crate::api::image::CharacterAvatar>::sse_decode(
                 deserializer,
             ));
         }
@@ -6316,20 +6266,6 @@ impl SseDecode for Vec<crate::api::image::PlateItem> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::image::PlateItem>::sse_decode(deserializer));
-        }
-        return ans_;
-    }
-}
-
-impl SseDecode for Vec<crate::api::image::PortraitBatchTarget> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut len_ = <i32>::sse_decode(deserializer);
-        let mut ans_ = Vec::with_capacity(len_ as usize);
-        for idx_ in 0..len_ {
-            ans_.push(<crate::api::image::PortraitBatchTarget>::sse_decode(
-                deserializer,
-            ));
         }
         return ans_;
     }
@@ -6596,11 +6532,11 @@ impl SseDecode for Option<bool> {
     }
 }
 
-impl SseDecode for Option<crate::api::image::CharacterPortrait> {
+impl SseDecode for Option<crate::api::image::CharacterAvatar> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
-            return Some(<crate::api::image::CharacterPortrait>::sse_decode(
+            return Some(<crate::api::image::CharacterAvatar>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -6647,19 +6583,6 @@ impl SseDecode for Option<crate::api::stats::PaceSpeed> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::stats::PaceSpeed>::sse_decode(deserializer));
-        } else {
-            return None;
-        }
-    }
-}
-
-impl SseDecode for Option<crate::api::image::PortraitHeadCrop> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        if (<bool>::sse_decode(deserializer)) {
-            return Some(<crate::api::image::PortraitHeadCrop>::sse_decode(
-                deserializer,
-            ));
         } else {
             return None;
         }
@@ -6834,71 +6757,6 @@ impl SseDecode for crate::api::image::PlateProgress {
         return crate::api::image::PlateProgress {
             done: var_done,
             total: var_total,
-        };
-    }
-}
-
-impl SseDecode for crate::api::image::PortraitBatchProgress {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_done = <u32>::sse_decode(deserializer);
-        let mut var_total = <u32>::sse_decode(deserializer);
-        let mut var_current = <String>::sse_decode(deserializer);
-        let mut var_finished =
-            <Option<crate::api::image::CharacterPortrait>>::sse_decode(deserializer);
-        return crate::api::image::PortraitBatchProgress {
-            done: var_done,
-            total: var_total,
-            current: var_current,
-            finished: var_finished,
-        };
-    }
-}
-
-impl SseDecode for crate::api::image::PortraitBatchTarget {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_name = <String>::sse_decode(deserializer);
-        let mut var_aliases = <Vec<String>>::sse_decode(deserializer);
-        return crate::api::image::PortraitBatchTarget {
-            name: var_name,
-            aliases: var_aliases,
-        };
-    }
-}
-
-impl SseDecode for crate::api::image::PortraitHeadCrop {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_cx = <f32>::sse_decode(deserializer);
-        let mut var_cy = <f32>::sse_decode(deserializer);
-        let mut var_size = <f32>::sse_decode(deserializer);
-        let mut var_detected = <bool>::sse_decode(deserializer);
-        return crate::api::image::PortraitHeadCrop {
-            cx: var_cx,
-            cy: var_cy,
-            size: var_size,
-            detected: var_detected,
-        };
-    }
-}
-
-impl SseDecode for crate::api::image::PortraitProfile {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_person = <String>::sse_decode(deserializer);
-        let mut var_scene = <String>::sse_decode(deserializer);
-        let mut var_cues = <Vec<String>>::sse_decode(deserializer);
-        let mut var_seed = <u32>::sse_decode(deserializer);
-        let mut var_path = <Option<String>>::sse_decode(deserializer);
-        let mut var_head = <Option<crate::api::image::PortraitHeadCrop>>::sse_decode(deserializer);
-        return crate::api::image::PortraitProfile {
-            person: var_person,
-            scene: var_scene,
-            cues: var_cues,
-            seed: var_seed,
-            path: var_path,
-            head: var_head,
         };
     }
 }
@@ -7446,7 +7304,7 @@ fn pde_ffi_dispatcher_primary_impl(
         8 => wire__crate__api__book__backfill_genres_impl(port, ptr, rust_vec_len, data_len),
         9 => wire__crate__api__stats__book_finish_report_impl(port, ptr, rust_vec_len, data_len),
         10 => wire__crate__api__book__cache_usage_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__image__cancel_character_portrait_impl(
+        11 => wire__crate__api__image__cancel_character_avatars_impl(
             port,
             ptr,
             rust_vec_len,
@@ -7467,169 +7325,148 @@ fn pde_ffi_dispatcher_primary_impl(
         24 => wire__crate__api__book__chapter_pace_impl(port, ptr, rust_vec_len, data_len),
         25 => wire__crate__api__book__chapter_pace_detail_impl(port, ptr, rust_vec_len, data_len),
         26 => wire__crate__api__book__chapter_paragraphs_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__image__character_portrait_profile_impl(
-            port,
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        28 => wire__crate__api__book__clear_book_cover_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__image__clear_plates_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__book__clear_reading_events_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__tts__clear_tts_cache_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__book__close_book_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__image__cover_choices_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__image__default_cover_scene_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__source__delete_all_sources_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__book__delete_annotation_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__ai__delete_ask_history_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__book__delete_book_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__stats__delete_book_stats_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__image__delete_character_portrait_impl(
-            port,
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        41 => wire__crate__api__ai__delete_engine_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__image__delete_image_engine_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__image__delete_image_model_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__ai__delete_model_impl(port, ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__source__delete_source_impl(port, ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__source__delete_sources_impl(port, ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__tts__delete_tts_engine_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__tts__delete_tts_light_impl(port, ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__tts__delete_tts_voice_impl(port, ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__ai__describe_people_impl(port, ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__dict__dict_build_impl(port, ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__dict__dict_lookup_impl(port, ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__source__download_book_impl(port, ptr, rust_vec_len, data_len),
-        54 => {
-            wire__crate__api__image__draw_character_portrait_impl(port, ptr, rust_vec_len, data_len)
+        27 => wire__crate__api__book__clear_book_cover_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__image__clear_plates_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__book__clear_reading_events_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__tts__clear_tts_cache_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__book__close_book_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__image__cover_choices_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__image__default_cover_scene_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__source__delete_all_sources_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__book__delete_annotation_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__ai__delete_ask_history_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__book__delete_book_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__stats__delete_book_stats_impl(port, ptr, rust_vec_len, data_len),
+        39 => {
+            wire__crate__api__image__delete_character_avatar_impl(port, ptr, rust_vec_len, data_len)
         }
-        55 => wire__crate__api__image__draw_character_portraits_batch_impl(
-            port,
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        56 => wire__crate__api__image__draw_cover_impl(port, ptr, rust_vec_len, data_len),
-        57 => wire__crate__api__image__draw_plates_impl(port, ptr, rust_vec_len, data_len),
-        58 => wire__crate__api__book__drop_book_cache_impl(port, ptr, rust_vec_len, data_len),
-        59 => wire__crate__api__ai__drop_index_impl(port, ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__book__drop_summaries_impl(port, ptr, rust_vec_len, data_len),
-        61 => wire__crate__api__ai__enrich_book_impl(port, ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__cleanup__find_cleanup_impl(port, ptr, rust_vec_len, data_len),
-        63 => {
+        40 => wire__crate__api__ai__delete_engine_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__image__delete_image_engine_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__image__delete_image_model_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__ai__delete_model_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__source__delete_source_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__source__delete_sources_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__tts__delete_tts_engine_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__tts__delete_tts_light_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__tts__delete_tts_voice_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__ai__describe_people_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__dict__dict_build_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__dict__dict_lookup_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__source__download_book_impl(port, ptr, rust_vec_len, data_len),
+        53 => {
+            wire__crate__api__image__draw_character_avatars_impl(port, ptr, rust_vec_len, data_len)
+        }
+        54 => wire__crate__api__image__draw_cover_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__image__draw_plates_impl(port, ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__book__drop_book_cache_impl(port, ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__ai__drop_index_impl(port, ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__book__drop_summaries_impl(port, ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__ai__enrich_book_impl(port, ptr, rust_vec_len, data_len),
+        60 => wire__crate__api__cleanup__find_cleanup_impl(port, ptr, rust_vec_len, data_len),
+        61 => {
             wire__crate__api__cleanup__find_cleanup_phrase_impl(port, ptr, rust_vec_len, data_len)
         }
-        64 => wire__crate__api__book__forget_cast_impl(port, ptr, rust_vec_len, data_len),
-        65 => wire__crate__api__ai__forget_relations_impl(port, ptr, rust_vec_len, data_len),
-        67 => wire__crate__api__image__image_status_impl(port, ptr, rust_vec_len, data_len),
-        68 => wire__crate__api__source__import_sources_impl(port, ptr, rust_vec_len, data_len),
-        69 => wire__crate__api__source__import_sources_from_url_impl(
+        62 => wire__crate__api__book__forget_cast_impl(port, ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__ai__forget_relations_impl(port, ptr, rust_vec_len, data_len),
+        65 => wire__crate__api__image__image_status_impl(port, ptr, rust_vec_len, data_len),
+        66 => wire__crate__api__source__import_sources_impl(port, ptr, rust_vec_len, data_len),
+        67 => wire__crate__api__source__import_sources_from_url_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        70 => wire__crate__api__ai__index_book_impl(port, ptr, rust_vec_len, data_len),
-        71 => wire__crate__api__ai__index_status_impl(port, ptr, rust_vec_len, data_len),
-        72 => wire__crate__api__ai__init_ai_impl(port, ptr, rust_vec_len, data_len),
-        73 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
-        74 => wire__crate__api__image__init_image_impl(port, ptr, rust_vec_len, data_len),
-        75 => wire__crate__api__book__init_store_impl(port, ptr, rust_vec_len, data_len),
-        76 => wire__crate__api__tts__init_tts_impl(port, ptr, rust_vec_len, data_len),
-        77 => wire__crate__api__ai__label_relations_impl(port, ptr, rust_vec_len, data_len),
-        78 => wire__crate__api__ai__landmines_impl(port, ptr, rust_vec_len, data_len),
-        79 => wire__crate__api__book__list_annotations_impl(port, ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__ai__list_ask_history_impl(port, ptr, rust_vec_len, data_len),
-        81 => {
+        68 => wire__crate__api__ai__index_book_impl(port, ptr, rust_vec_len, data_len),
+        69 => wire__crate__api__ai__index_status_impl(port, ptr, rust_vec_len, data_len),
+        70 => wire__crate__api__ai__init_ai_impl(port, ptr, rust_vec_len, data_len),
+        71 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+        72 => wire__crate__api__image__init_image_impl(port, ptr, rust_vec_len, data_len),
+        73 => wire__crate__api__book__init_store_impl(port, ptr, rust_vec_len, data_len),
+        74 => wire__crate__api__tts__init_tts_impl(port, ptr, rust_vec_len, data_len),
+        75 => wire__crate__api__ai__label_relations_impl(port, ptr, rust_vec_len, data_len),
+        76 => wire__crate__api__ai__landmines_impl(port, ptr, rust_vec_len, data_len),
+        77 => wire__crate__api__book__list_annotations_impl(port, ptr, rust_vec_len, data_len),
+        78 => wire__crate__api__ai__list_ask_history_impl(port, ptr, rust_vec_len, data_len),
+        79 => {
             wire__crate__api__stats__list_book_stat_entries_impl(port, ptr, rust_vec_len, data_len)
         }
-        82 => wire__crate__api__book__list_books_impl(port, ptr, rust_vec_len, data_len),
-        83 => wire__crate__api__image__list_character_portraits_impl(
-            port,
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        84 => {
+        80 => wire__crate__api__book__list_books_impl(port, ptr, rust_vec_len, data_len),
+        81 => {
+            wire__crate__api__image__list_character_avatars_impl(port, ptr, rust_vec_len, data_len)
+        }
+        82 => {
             wire__crate__api__book__list_completed_chapters_impl(port, ptr, rust_vec_len, data_len)
         }
-        85 => wire__crate__api__book__list_events_impl(port, ptr, rust_vec_len, data_len),
-        86 => wire__crate__api__image__list_plates_impl(port, ptr, rust_vec_len, data_len),
-        87 => wire__crate__api__source__list_sources_impl(port, ptr, rust_vec_len, data_len),
-        88 => wire__crate__api__book__log_event_impl(port, ptr, rust_vec_len, data_len),
-        89 => wire__crate__api__stats__log_reading_window_impl(port, ptr, rust_vec_len, data_len),
-        90 => {
+        83 => wire__crate__api__book__list_events_impl(port, ptr, rust_vec_len, data_len),
+        84 => wire__crate__api__image__list_plates_impl(port, ptr, rust_vec_len, data_len),
+        85 => wire__crate__api__source__list_sources_impl(port, ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__book__log_event_impl(port, ptr, rust_vec_len, data_len),
+        87 => wire__crate__api__stats__log_reading_window_impl(port, ptr, rust_vec_len, data_len),
+        88 => {
             wire__crate__api__book__mark_chapter_completed_impl(port, ptr, rust_vec_len, data_len)
         }
-        91 => wire__crate__api__book__open_book_impl(port, ptr, rust_vec_len, data_len),
-        92 => wire__crate__api__stats__pace_speed_impl(port, ptr, rust_vec_len, data_len),
-        93 => wire__crate__api__book__place_atlas_impl(port, ptr, rust_vec_len, data_len),
-        94 => wire__crate__api__image__plate_chapters_impl(port, ptr, rust_vec_len, data_len),
-        95 => wire__crate__api__image__plate_path_impl(port, ptr, rust_vec_len, data_len),
-        96 => wire__crate__api__image__plates_drawn_impl(port, ptr, rust_vec_len, data_len),
-        97 => wire__crate__api__tts__prepare_impl(port, ptr, rust_vec_len, data_len),
-        98 => wire__crate__api__source__probe_offers_impl(port, ptr, rust_vec_len, data_len),
-        99 => wire__crate__api__stats__reader_portrait_impl(port, ptr, rust_vec_len, data_len),
-        100 => wire__crate__api__stats__reading_insights_impl(port, ptr, rust_vec_len, data_len),
-        101 => {
+        89 => wire__crate__api__book__open_book_impl(port, ptr, rust_vec_len, data_len),
+        90 => wire__crate__api__stats__pace_speed_impl(port, ptr, rust_vec_len, data_len),
+        91 => wire__crate__api__book__place_atlas_impl(port, ptr, rust_vec_len, data_len),
+        92 => wire__crate__api__image__plate_chapters_impl(port, ptr, rust_vec_len, data_len),
+        93 => wire__crate__api__image__plate_path_impl(port, ptr, rust_vec_len, data_len),
+        94 => wire__crate__api__image__plates_drawn_impl(port, ptr, rust_vec_len, data_len),
+        95 => wire__crate__api__tts__prepare_impl(port, ptr, rust_vec_len, data_len),
+        96 => wire__crate__api__source__probe_offers_impl(port, ptr, rust_vec_len, data_len),
+        97 => wire__crate__api__stats__reader_portrait_impl(port, ptr, rust_vec_len, data_len),
+        98 => wire__crate__api__stats__reading_insights_impl(port, ptr, rust_vec_len, data_len),
+        99 => {
+            wire__crate__api__image__redraw_character_avatar_impl(port, ptr, rust_vec_len, data_len)
+        }
+        100 => {
             wire__crate__api__book__relationship_structure_impl(port, ptr, rust_vec_len, data_len)
         }
-        102 => wire__crate__api__book__remove_book_impl(port, ptr, rust_vec_len, data_len),
-        103 => wire__crate__api__book__remove_person_impl(port, ptr, rust_vec_len, data_len),
-        104 => wire__crate__api__book__remove_place_impl(port, ptr, rust_vec_len, data_len),
-        105 => wire__crate__api__book__removed_people_impl(port, ptr, rust_vec_len, data_len),
-        106 => wire__crate__api__book__rename_book_impl(port, ptr, rust_vec_len, data_len),
-        107 => {
+        101 => wire__crate__api__book__remove_book_impl(port, ptr, rust_vec_len, data_len),
+        102 => wire__crate__api__book__remove_person_impl(port, ptr, rust_vec_len, data_len),
+        103 => wire__crate__api__book__remove_place_impl(port, ptr, rust_vec_len, data_len),
+        104 => wire__crate__api__book__removed_people_impl(port, ptr, rust_vec_len, data_len),
+        105 => wire__crate__api__book__rename_book_impl(port, ptr, rust_vec_len, data_len),
+        106 => {
             wire__crate__api__cleanup__restore_original_text_impl(port, ptr, rust_vec_len, data_len)
         }
-        108 => wire__crate__api__book__save_annotation_impl(port, ptr, rust_vec_len, data_len),
-        109 => wire__crate__api__book__save_progress_impl(port, ptr, rust_vec_len, data_len),
-        110 => wire__crate__api__ai__scan_landmine_impl(port, ptr, rust_vec_len, data_len),
-        111 => wire__crate__api__source__search_sources_impl(port, ptr, rust_vec_len, data_len),
-        112 => wire__crate__api__book__search_text_impl(port, ptr, rust_vec_len, data_len),
-        113 => wire__crate__api__ai__semantic_search_impl(port, ptr, rust_vec_len, data_len),
-        114 => wire__crate__api__ai__set_ai_runtime_config_impl(port, ptr, rust_vec_len, data_len),
-        115 => wire__crate__api__book__set_book_author_impl(port, ptr, rust_vec_len, data_len),
-        116 => wire__crate__api__book__set_book_cover_impl(port, ptr, rust_vec_len, data_len),
-        117 => wire__crate__api__book__set_book_encoding_impl(port, ptr, rust_vec_len, data_len),
-        118 => wire__crate__api__book__set_book_pinned_impl(port, ptr, rust_vec_len, data_len),
-        119 => wire__crate__api__image__set_character_portrait_head_impl(
-            port,
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        120 => wire__crate__api__book__set_pin_order_impl(port, ptr, rust_vec_len, data_len),
-        121 => wire__crate__api__source__set_source_enabled_impl(port, ptr, rust_vec_len, data_len),
-        122 => wire__crate__api__ai__stop_ai_impl(port, ptr, rust_vec_len, data_len),
-        123 => wire__crate__api__tts__stop_tts_impl(port, ptr, rust_vec_len, data_len),
-        124 => wire__crate__api__sync__sync_apply_merge_impl(port, ptr, rust_vec_len, data_len),
-        125 => wire__crate__api__sync__sync_books_dir_impl(port, ptr, rust_vec_len, data_len),
-        126 => wire__crate__api__sync__sync_covers_dir_impl(port, ptr, rust_vec_len, data_len),
-        127 => wire__crate__api__sync__sync_device_id_impl(port, ptr, rust_vec_len, data_len),
-        128 => wire__crate__api__sync__sync_export_manifest_impl(port, ptr, rust_vec_len, data_len),
-        129 => {
+        107 => wire__crate__api__book__save_annotation_impl(port, ptr, rust_vec_len, data_len),
+        108 => wire__crate__api__book__save_progress_impl(port, ptr, rust_vec_len, data_len),
+        109 => wire__crate__api__ai__scan_landmine_impl(port, ptr, rust_vec_len, data_len),
+        110 => wire__crate__api__source__search_sources_impl(port, ptr, rust_vec_len, data_len),
+        111 => wire__crate__api__book__search_text_impl(port, ptr, rust_vec_len, data_len),
+        112 => wire__crate__api__ai__semantic_search_impl(port, ptr, rust_vec_len, data_len),
+        113 => wire__crate__api__ai__set_ai_runtime_config_impl(port, ptr, rust_vec_len, data_len),
+        114 => wire__crate__api__book__set_book_author_impl(port, ptr, rust_vec_len, data_len),
+        115 => wire__crate__api__book__set_book_cover_impl(port, ptr, rust_vec_len, data_len),
+        116 => wire__crate__api__book__set_book_encoding_impl(port, ptr, rust_vec_len, data_len),
+        117 => wire__crate__api__book__set_book_pinned_impl(port, ptr, rust_vec_len, data_len),
+        118 => wire__crate__api__book__set_pin_order_impl(port, ptr, rust_vec_len, data_len),
+        119 => wire__crate__api__source__set_source_enabled_impl(port, ptr, rust_vec_len, data_len),
+        120 => wire__crate__api__ai__stop_ai_impl(port, ptr, rust_vec_len, data_len),
+        121 => wire__crate__api__tts__stop_tts_impl(port, ptr, rust_vec_len, data_len),
+        122 => wire__crate__api__sync__sync_apply_merge_impl(port, ptr, rust_vec_len, data_len),
+        123 => wire__crate__api__sync__sync_books_dir_impl(port, ptr, rust_vec_len, data_len),
+        124 => wire__crate__api__sync__sync_covers_dir_impl(port, ptr, rust_vec_len, data_len),
+        125 => wire__crate__api__sync__sync_device_id_impl(port, ptr, rust_vec_len, data_len),
+        126 => wire__crate__api__sync__sync_export_manifest_impl(port, ptr, rust_vec_len, data_len),
+        127 => {
             wire__crate__api__sync__sync_get_book_file_path_impl(port, ptr, rust_vec_len, data_len)
         }
-        130 => {
+        128 => {
             wire__crate__api__sync__sync_get_cover_file_path_impl(port, ptr, rust_vec_len, data_len)
         }
-        131 => wire__crate__api__sync__sync_has_rollback_impl(port, ptr, rust_vec_len, data_len),
-        132 => wire__crate__api__sync__sync_plan_merge_impl(port, ptr, rust_vec_len, data_len),
-        133 => wire__crate__api__sync__sync_rollback_last_impl(port, ptr, rust_vec_len, data_len),
-        134 => wire__crate__api__tts__synth_impl(port, ptr, rust_vec_len, data_len),
-        135 => wire__crate__api__source__test_source_impl(port, ptr, rust_vec_len, data_len),
-        136 => wire__crate__api__source__test_sources_impl(port, ptr, rust_vec_len, data_len),
-        137 => wire__crate__api__book__time_per_book_impl(port, ptr, rust_vec_len, data_len),
-        138 => wire__crate__api__tts__tts_cache_bytes_impl(port, ptr, rust_vec_len, data_len),
-        139 => wire__crate__api__tts__tts_ready_impl(port, ptr, rust_vec_len, data_len),
-        140 => wire__crate__api__tts__tts_status_impl(port, ptr, rust_vec_len, data_len),
-        141 => wire__crate__api__tts__tts_voice_ready_impl(port, ptr, rust_vec_len, data_len),
-        142 => wire__crate__api__ai__vet_names_impl(port, ptr, rust_vec_len, data_len),
+        129 => wire__crate__api__sync__sync_has_rollback_impl(port, ptr, rust_vec_len, data_len),
+        130 => wire__crate__api__sync__sync_plan_merge_impl(port, ptr, rust_vec_len, data_len),
+        131 => wire__crate__api__sync__sync_rollback_last_impl(port, ptr, rust_vec_len, data_len),
+        132 => wire__crate__api__tts__synth_impl(port, ptr, rust_vec_len, data_len),
+        133 => wire__crate__api__source__test_source_impl(port, ptr, rust_vec_len, data_len),
+        134 => wire__crate__api__source__test_sources_impl(port, ptr, rust_vec_len, data_len),
+        135 => wire__crate__api__book__time_per_book_impl(port, ptr, rust_vec_len, data_len),
+        136 => wire__crate__api__tts__tts_cache_bytes_impl(port, ptr, rust_vec_len, data_len),
+        137 => wire__crate__api__tts__tts_ready_impl(port, ptr, rust_vec_len, data_len),
+        138 => wire__crate__api__tts__tts_status_impl(port, ptr, rust_vec_len, data_len),
+        139 => wire__crate__api__tts__tts_voice_ready_impl(port, ptr, rust_vec_len, data_len),
+        140 => wire__crate__api__ai__vet_names_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -7642,7 +7479,7 @@ fn pde_ffi_dispatcher_sync_impl(
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        66 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
+        64 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -7801,6 +7638,50 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::book::AuthorTics>
     for crate::api::book::AuthorTics
 {
     fn into_into_dart(self) -> crate::api::book::AuthorTics {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::image::AvatarBatchProgress {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.done.into_into_dart().into_dart(),
+            self.total.into_into_dart().into_dart(),
+            self.current.into_into_dart().into_dart(),
+            self.finished.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::image::AvatarBatchProgress
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::image::AvatarBatchProgress>
+    for crate::api::image::AvatarBatchProgress
+{
+    fn into_into_dart(self) -> crate::api::image::AvatarBatchProgress {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::image::AvatarBatchTarget {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.name.into_into_dart().into_dart(),
+            self.aliases.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::image::AvatarBatchTarget
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::image::AvatarBatchTarget>
+    for crate::api::image::AvatarBatchTarget
+{
+    fn into_into_dart(self) -> crate::api::image::AvatarBatchTarget {
         self
     }
 }
@@ -8125,24 +8006,23 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::book::ChapterPaceInfo>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::image::CharacterPortrait {
+impl flutter_rust_bridge::IntoDart for crate::api::image::CharacterAvatar {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.name.into_into_dart().into_dart(),
             self.path.into_into_dart().into_dart(),
-            self.head.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::image::CharacterPortrait
+    for crate::api::image::CharacterAvatar
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::image::CharacterPortrait>
-    for crate::api::image::CharacterPortrait
+impl flutter_rust_bridge::IntoIntoDart<crate::api::image::CharacterAvatar>
+    for crate::api::image::CharacterAvatar
 {
-    fn into_into_dart(self) -> crate::api::image::CharacterPortrait {
+    fn into_into_dart(self) -> crate::api::image::CharacterAvatar {
         self
     }
 }
@@ -8750,98 +8630,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::image::PlateProgress>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::image::PortraitBatchProgress {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.done.into_into_dart().into_dart(),
-            self.total.into_into_dart().into_dart(),
-            self.current.into_into_dart().into_dart(),
-            self.finished.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::image::PortraitBatchProgress
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::image::PortraitBatchProgress>
-    for crate::api::image::PortraitBatchProgress
-{
-    fn into_into_dart(self) -> crate::api::image::PortraitBatchProgress {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::image::PortraitBatchTarget {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.name.into_into_dart().into_dart(),
-            self.aliases.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::image::PortraitBatchTarget
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::image::PortraitBatchTarget>
-    for crate::api::image::PortraitBatchTarget
-{
-    fn into_into_dart(self) -> crate::api::image::PortraitBatchTarget {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::image::PortraitHeadCrop {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.cx.into_into_dart().into_dart(),
-            self.cy.into_into_dart().into_dart(),
-            self.size.into_into_dart().into_dart(),
-            self.detected.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::image::PortraitHeadCrop
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::image::PortraitHeadCrop>
-    for crate::api::image::PortraitHeadCrop
-{
-    fn into_into_dart(self) -> crate::api::image::PortraitHeadCrop {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::image::PortraitProfile {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.person.into_into_dart().into_dart(),
-            self.scene.into_into_dart().into_dart(),
-            self.cues.into_into_dart().into_dart(),
-            self.seed.into_into_dart().into_dart(),
-            self.path.into_into_dart().into_dart(),
-            self.head.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::image::PortraitProfile
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::image::PortraitProfile>
-    for crate::api::image::PortraitProfile
-{
-    fn into_into_dart(self) -> crate::api::image::PortraitProfile {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::book::ReadingEvent {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -9415,6 +9203,18 @@ impl SseEncode
 }
 
 impl SseEncode
+    for StreamSink<
+        crate::api::image::AvatarBatchProgress,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        unimplemented!("")
+    }
+}
+
+impl SseEncode
     for StreamSink<crate::api::image::CoverProgress, flutter_rust_bridge::for_generated::SseCodec>
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -9473,18 +9273,6 @@ impl SseEncode
 
 impl SseEncode
     for StreamSink<crate::api::image::PlateProgress, flutter_rust_bridge::for_generated::SseCodec>
-{
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        unimplemented!("")
-    }
-}
-
-impl SseEncode
-    for StreamSink<
-        crate::api::image::PortraitBatchProgress,
-        flutter_rust_bridge::for_generated::SseCodec,
-    >
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -9625,6 +9413,24 @@ impl SseEncode for crate::api::book::AuthorTics {
         <f64>::sse_encode(self.question_per_10k, serializer);
         <Vec<String>>::sse_encode(self.style_tags, serializer);
         <Vec<crate::api::book::TicItem>>::sse_encode(self.items, serializer);
+    }
+}
+
+impl SseEncode for crate::api::image::AvatarBatchProgress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.done, serializer);
+        <u32>::sse_encode(self.total, serializer);
+        <String>::sse_encode(self.current, serializer);
+        <Option<crate::api::image::CharacterAvatar>>::sse_encode(self.finished, serializer);
+    }
+}
+
+impl SseEncode for crate::api::image::AvatarBatchTarget {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <Vec<String>>::sse_encode(self.aliases, serializer);
     }
 }
 
@@ -9814,12 +9620,11 @@ impl SseEncode for crate::api::book::ChapterPaceInfo {
     }
 }
 
-impl SseEncode for crate::api::image::CharacterPortrait {
+impl SseEncode for crate::api::image::CharacterAvatar {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.name, serializer);
         <String>::sse_encode(self.path, serializer);
-        <crate::api::image::PortraitHeadCrop>::sse_encode(self.head, serializer);
     }
 }
 
@@ -10078,6 +9883,16 @@ impl SseEncode for Vec<crate::api::ai::AskBookSource> {
     }
 }
 
+impl SseEncode for Vec<crate::api::image::AvatarBatchTarget> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::image::AvatarBatchTarget>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::book::BookAnnotation> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -10158,12 +9973,12 @@ impl SseEncode for Vec<crate::api::book::ChapterPaceInfo> {
     }
 }
 
-impl SseEncode for Vec<crate::api::image::CharacterPortrait> {
+impl SseEncode for Vec<crate::api::image::CharacterAvatar> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
-            <crate::api::image::CharacterPortrait>::sse_encode(item, serializer);
+            <crate::api::image::CharacterAvatar>::sse_encode(item, serializer);
         }
     }
 }
@@ -10294,16 +10109,6 @@ impl SseEncode for Vec<crate::api::image::PlateItem> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::image::PlateItem>::sse_encode(item, serializer);
-        }
-    }
-}
-
-impl SseEncode for Vec<crate::api::image::PortraitBatchTarget> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.len() as _, serializer);
-        for item in self {
-            <crate::api::image::PortraitBatchTarget>::sse_encode(item, serializer);
         }
     }
 }
@@ -10517,12 +10322,12 @@ impl SseEncode for Option<bool> {
     }
 }
 
-impl SseEncode for Option<crate::api::image::CharacterPortrait> {
+impl SseEncode for Option<crate::api::image::CharacterAvatar> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
-            <crate::api::image::CharacterPortrait>::sse_encode(value, serializer);
+            <crate::api::image::CharacterAvatar>::sse_encode(value, serializer);
         }
     }
 }
@@ -10563,16 +10368,6 @@ impl SseEncode for Option<crate::api::stats::PaceSpeed> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::stats::PaceSpeed>::sse_encode(value, serializer);
-        }
-    }
-}
-
-impl SseEncode for Option<crate::api::image::PortraitHeadCrop> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.is_some(), serializer);
-        if let Some(value) = self {
-            <crate::api::image::PortraitHeadCrop>::sse_encode(value, serializer);
         }
     }
 }
@@ -10703,46 +10498,6 @@ impl SseEncode for crate::api::image::PlateProgress {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u32>::sse_encode(self.done, serializer);
         <u32>::sse_encode(self.total, serializer);
-    }
-}
-
-impl SseEncode for crate::api::image::PortraitBatchProgress {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <u32>::sse_encode(self.done, serializer);
-        <u32>::sse_encode(self.total, serializer);
-        <String>::sse_encode(self.current, serializer);
-        <Option<crate::api::image::CharacterPortrait>>::sse_encode(self.finished, serializer);
-    }
-}
-
-impl SseEncode for crate::api::image::PortraitBatchTarget {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <String>::sse_encode(self.name, serializer);
-        <Vec<String>>::sse_encode(self.aliases, serializer);
-    }
-}
-
-impl SseEncode for crate::api::image::PortraitHeadCrop {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <f32>::sse_encode(self.cx, serializer);
-        <f32>::sse_encode(self.cy, serializer);
-        <f32>::sse_encode(self.size, serializer);
-        <bool>::sse_encode(self.detected, serializer);
-    }
-}
-
-impl SseEncode for crate::api::image::PortraitProfile {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <String>::sse_encode(self.person, serializer);
-        <String>::sse_encode(self.scene, serializer);
-        <Vec<String>>::sse_encode(self.cues, serializer);
-        <u32>::sse_encode(self.seed, serializer);
-        <Option<String>>::sse_encode(self.path, serializer);
-        <Option<crate::api::image::PortraitHeadCrop>>::sse_encode(self.head, serializer);
     }
 }
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -5,9 +7,8 @@ import 'package:flutter/material.dart';
 
 import 'ai_page.dart';
 import 'bloom.dart';
-import 'character_portrait_dialog.dart';
+import 'cover_generator.dart';
 import 'platform_support.dart';
-import 'portrait_avatar.dart';
 import 'reader_state.dart';
 import 'src/rust/api/ai.dart';
 import 'src/rust/api/book.dart';
@@ -57,11 +58,18 @@ class _CastGraphPageState extends State<CastGraphPage> {
 
   final Map<String, String> _modelLabel = {};
   final Map<String, String> _modelBackground = {};
-  Map<String, CharacterPortrait> _portraits = const {};
-  Map<String, ui.Image> _portraitImages = const {};
-  int _portraitVersion = 0;
+  Map<String, String> _avatars = const {};
+  Map<String, ui.Image> _avatarImages = const {};
+  int _avatarVersion = 0;
+  StreamSubscription<AvatarBatchProgress>? _avatarSub;
+  AvatarBatchProgress? _avatarProgress;
+  String? _avatarError;
+  String? _redrawingName;
   bool _hasModel = false;
+  bool _hasImageGen = false;
   AiTaskState? _lastState;
+
+  bool get _avatarRunning => _avatarSub != null || _redrawingName != null;
 
   /// Taken off the graph by hand, to put back.
 
@@ -76,7 +84,11 @@ class _CastGraphPageState extends State<CastGraphPage> {
   @override
   void dispose() {
     widget.reader.removeListener(_onReader);
-    for (final img in _portraitImages.values) {
+    if (_avatarSub != null) {
+      _avatarSub?.cancel();
+      cancelCharacterAvatars();
+    }
+    for (final img in _avatarImages.values) {
       img.dispose();
     }
     super.dispose();
@@ -124,24 +136,28 @@ class _CastGraphPageState extends State<CastGraphPage> {
         top: widget.settings.castTop,
       );
       final s = await aiStatus();
-      final portraits = AppPlatformSupport.hasImageGen
-          ? await listCharacterPortraits(bookId: widget.book.id)
-          : const <CharacterPortrait>[];
-      final decoded = await _decodePortraits(portraits);
+      final avatars = AppPlatformSupport.hasImageGen
+          ? await listCharacterAvatars(bookId: widget.book.id)
+          : const <CharacterAvatar>[];
+      final imgReady = AppPlatformSupport.hasImageGen
+          ? await coverGeneratorReady()
+          : false;
+      final decoded = await _decodeAvatars(avatars);
       if (!mounted) {
         for (final img in decoded.values) {
           img.dispose();
         }
         return;
       }
-      final prevImages = _portraitImages;
+      final prevImages = _avatarImages;
       setState(() {
         _graph = g;
         _pos = _layout(g);
-        _portraits = {for (final item in portraits) item.name: item};
-        _portraitImages = decoded;
-        _portraitVersion++;
+        _avatars = {for (final item in avatars) item.name: item.path};
+        _avatarImages = decoded;
+        _avatarVersion++;
         _hasModel = s.engine && s.model != null;
+        _hasImageGen = imgReady;
         _error = null;
       });
       for (final img in prevImages.values) {
@@ -152,12 +168,24 @@ class _CastGraphPageState extends State<CastGraphPage> {
     }
   }
 
-  Future<Map<String, ui.Image>> _decodePortraits(
-    List<CharacterPortrait> list,
+  Future<ui.Image?> _decodeImageFile(String path) async {
+    try {
+      final bytes = await File(path).readAsBytes();
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      codec.dispose();
+      return frame.image;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, ui.Image>> _decodeAvatars(
+    List<CharacterAvatar> list,
   ) async {
     final out = <String, ui.Image>{};
     for (final item in list) {
-      final img = await decodePortraitImage(item.path);
+      final img = await _decodeImageFile(item.path);
       if (img != null) out[item.name] = img;
     }
     return out;
@@ -531,6 +559,22 @@ class _CastGraphPageState extends State<CastGraphPage> {
           style: TextStyle(color: t.text, fontSize: 17),
         ),
         actions: [
+          if (g != null &&
+              AppPlatformSupport.hasImageGen &&
+              !_castActive &&
+              !_avatarRunning)
+            TextButton.icon(
+              onPressed: () => _startAvatarPicker(g),
+              icon: Icon(
+                Icons.face_outlined,
+                color: t.muted,
+                size: 17,
+              ),
+              label: Text(
+                '头像',
+                style: TextStyle(color: t.muted, fontSize: 12),
+              ),
+            ),
           if (g != null && !_castActive)
             TextButton.icon(
               onPressed: _showAddPersonDialog,
@@ -609,6 +653,7 @@ class _CastGraphPageState extends State<CastGraphPage> {
         _tabBar(t),
         if (_tab == 0) ...[
           _bar(t, g),
+          if (_avatarProgress != null || _avatarError != null) _avatarBanner(t),
           Expanded(
             child: LayoutBuilder(
               builder: (_, box) => GestureDetector(
@@ -621,9 +666,8 @@ class _CastGraphPageState extends State<CastGraphPage> {
                     labelOf: _labelOf,
                     selected: _selected,
                     theme: t,
-                    portraits: _portraits,
-                    portraitImages: _portraitImages,
-                    portraitVersion: _portraitVersion,
+                    avatarImages: _avatarImages,
+                    avatarVersion: _avatarVersion,
                   ),
                 ),
               ),
@@ -1064,7 +1108,7 @@ class _CastGraphPageState extends State<CastGraphPage> {
     var best = double.infinity;
     for (var i = 0; i < g.people.length; i++) {
       final c = _scaled(_pos[i], rect);
-      final hasAvatar = _portraitImages.containsKey(g.people[i].name);
+      final hasAvatar = _avatarImages.containsKey(g.people[i].name);
       final r = _nodeRadiusFor(g, i, hasAvatar: hasAvatar);
       final d = (c - p).distance;
       if (d <= r + 6 && d < best) {
@@ -1107,37 +1151,406 @@ class _CastGraphPageState extends State<CastGraphPage> {
     return parts.isEmpty ? null : parts.join(' · ');
   }
 
-  Future<void> _openPortrait(CastPerson person) async {
-    final changed = await showCharacterPortraitDialog(
-      context,
-      book: widget.book,
-      person: person,
-      settings: widget.settings,
+  Widget _avatarBanner(ReadingTheme t) {
+    final p = _avatarProgress;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+        decoration: BoxDecoration(
+          color: t.surface,
+          border: Border.all(color: t.outline),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: p != null
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '生成头像：${p.current}（${p.done} / ${p.total}）',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: t.text, fontSize: 12),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _stopAvatarBatch,
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        child: const Text(
+                          '停止',
+                          style: TextStyle(
+                            color: Color(0xFFB3574D),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: LinearProgressIndicator(
+                      value: p.total > 0 ? p.done / p.total : null,
+                      minHeight: 3,
+                      backgroundColor: t.muted.withValues(alpha: 0.16),
+                    ),
+                  ),
+                ],
+              )
+            : Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _avatarError ?? '',
+                      style: const TextStyle(
+                        color: Color(0xFFB3574D),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: Icon(Icons.close, size: 16, color: t.muted),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() => _avatarError = null),
+                  ),
+                ],
+              ),
+      ),
     );
-    if (!changed || !mounted) return;
-    final portraits = await listCharacterPortraits(bookId: widget.book.id);
-    final decoded = await _decodePortraits(portraits);
-    if (!mounted) {
-      for (final img in decoded.values) {
-        img.dispose();
-      }
-      return;
-    }
-    final prevImages = _portraitImages;
+  }
+
+  Future<bool> _ensureImageGenReady() async {
+    if (_hasImageGen) return true;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => AiPage(settings: widget.settings)),
+    );
+    final ready = await coverGeneratorReady();
+    if (mounted) setState(() => _hasImageGen = ready);
+    return ready;
+  }
+
+  Future<void> _startAvatarPicker(CastGraph g) async {
+    if (_avatarRunning) return;
+    if (!await _ensureImageGenReady() || !mounted) return;
+    final t = widget.settings.theme;
+    final all = g.people;
+    final undrawn = [
+      for (final p in all)
+        if (!_avatars.containsKey(p.name)) p.name,
+    ];
+    final picked = (undrawn.isNotEmpty ? undrawn : [for (final p in all) p.name])
+        .toSet();
+    final chosen = await showModalBottomSheet<List<CastPerson>>(
+      context: context,
+      backgroundColor: t.background,
+      isScrollControlled: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheet) {
+          final isAll = picked.length == all.length;
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 16, 4),
+                    child: Row(
+                      children: [
+                        Checkbox(
+                          value: isAll ? true : (picked.isEmpty ? false : null),
+                          tristate: true,
+                          onChanged: (_) => setSheet(() {
+                            if (isAll) {
+                              picked.clear();
+                            } else {
+                              picked
+                                ..clear()
+                                ..addAll(all.map((p) => p.name));
+                            }
+                          }),
+                        ),
+                        Expanded(
+                          child: Text(
+                            '生成头像 · 已选 ${picked.length} 人',
+                            style: TextStyle(color: t.text, fontSize: 13),
+                          ),
+                        ),
+                        if (undrawn.isNotEmpty && undrawn.length < all.length)
+                          TextButton(
+                            onPressed: () => setSheet(() {
+                              picked
+                                ..clear()
+                                ..addAll(undrawn);
+                            }),
+                            child: const Text('仅未画'),
+                          ),
+                        FilledButton.tonal(
+                          onPressed: picked.isEmpty
+                              ? null
+                              : () => Navigator.pop(context, [
+                                  for (final p in all)
+                                    if (picked.contains(p.name)) p,
+                                ]),
+                          child: const Text('开始生成'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.only(bottom: 12),
+                      children: [
+                        for (final p in all)
+                          CheckboxListTile(
+                            value: picked.contains(p.name),
+                            controlAffinity: ListTileControlAffinity.leading,
+                            dense: true,
+                            title: Text(
+                              p.name,
+                              style: TextStyle(color: t.text, fontSize: 14),
+                            ),
+                            subtitle: Text(
+                              _avatars.containsKey(p.name)
+                                  ? '已有头像（勾选将重新生成）'
+                                  : '未生成',
+                              style: TextStyle(color: t.muted, fontSize: 11),
+                            ),
+                            onChanged: (_) => setSheet(() {
+                              if (!picked.remove(p.name)) picked.add(p.name);
+                            }),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (chosen == null || chosen.isEmpty || !mounted) return;
+    _runAvatarBatch(chosen);
+  }
+
+  void _runAvatarBatch(List<CastPerson> targets) {
+    if (_avatarRunning || targets.isEmpty) return;
     setState(() {
-      _portraits = {for (final item in portraits) item.name: item};
-      _portraitImages = decoded;
-      _portraitVersion++;
+      _avatarError = null;
+      _avatarProgress = AvatarBatchProgress(
+        done: 0,
+        total: targets.length,
+        current: targets.first.name,
+        finished: null,
+      );
     });
-    for (final img in prevImages.values) {
-      img.dispose();
+    final stream = drawCharacterAvatars(
+      path: widget.book.path,
+      bookId: widget.book.id,
+      targets: [
+        for (final p in targets)
+          AvatarBatchTarget(name: p.name, aliases: p.aliases),
+      ],
+    );
+    _avatarSub = stream.listen(
+      (progress) async {
+        final done = progress.finished;
+        ui.Image? img;
+        if (done != null) {
+          await FileImage(File(done.path)).evict();
+          img = await _decodeImageFile(done.path);
+        }
+        if (!mounted) {
+          img?.dispose();
+          return;
+        }
+        setState(() {
+          _avatarProgress = progress;
+          if (done != null) {
+            final nextAvatars = Map<String, String>.from(_avatars);
+            nextAvatars[done.name] = done.path;
+            _avatars = nextAvatars;
+            if (img != null) {
+              final nextImgs = Map<String, ui.Image>.from(_avatarImages);
+              final old = nextImgs[done.name];
+              nextImgs[done.name] = img;
+              _avatarImages = nextImgs;
+              old?.dispose();
+            }
+            _avatarVersion++;
+          }
+        });
+      },
+      onError: (Object e) {
+        if (!mounted) return;
+        final msg = _cleanError(e);
+        setState(() {
+          _avatarSub = null;
+          _avatarProgress = null;
+          if (!msg.contains('已取消')) _avatarError = msg;
+        });
+      },
+      onDone: () {
+        if (mounted) {
+          setState(() {
+            _avatarSub = null;
+            _avatarProgress = null;
+          });
+        }
+      },
+      cancelOnError: true,
+    );
+  }
+
+  void _stopAvatarBatch() {
+    _avatarSub?.cancel();
+    _avatarSub = null;
+    cancelCharacterAvatars();
+    if (mounted) {
+      setState(() => _avatarProgress = null);
     }
+  }
+
+  Future<void> _redrawOneAvatar(CastPerson person, {bool reroll = false}) async {
+    if (_avatarRunning) return;
+    if (!await _ensureImageGenReady() || !mounted) return;
+    final seed = reroll ? math.Random().nextInt(1 << 31) + 1 : 0;
+    setState(() {
+      _redrawingName = person.name;
+      _avatarError = null;
+    });
+    try {
+      final res = await redrawCharacterAvatar(
+        path: widget.book.path,
+        bookId: widget.book.id,
+        name: person.name,
+        aliases: person.aliases,
+        seed: seed,
+      );
+      await FileImage(File(res.path)).evict();
+      final img = await _decodeImageFile(res.path);
+      if (!mounted) {
+        img?.dispose();
+        return;
+      }
+      setState(() {
+        final nextAvatars = Map<String, String>.from(_avatars);
+        nextAvatars[res.name] = res.path;
+        _avatars = nextAvatars;
+        if (img != null) {
+          final nextImgs = Map<String, ui.Image>.from(_avatarImages);
+          final old = nextImgs[res.name];
+          nextImgs[res.name] = img;
+          _avatarImages = nextImgs;
+          old?.dispose();
+        }
+        _avatarVersion++;
+        _redrawingName = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _redrawingName = null;
+        _avatarError = _cleanError(e);
+      });
+    }
+  }
+
+  Future<void> _deleteOneAvatar(String name) async {
+    final oldPath = _avatars[name];
+    await deleteCharacterAvatar(bookId: widget.book.id, name: name);
+    if (oldPath != null) {
+      await FileImage(File(oldPath)).evict();
+    }
+    if (!mounted) return;
+    setState(() {
+      final nextAvatars = Map<String, String>.from(_avatars)..remove(name);
+      final nextImgs = Map<String, ui.Image>.from(_avatarImages);
+      final old = nextImgs.remove(name);
+      _avatars = nextAvatars;
+      _avatarImages = nextImgs;
+      _avatarVersion++;
+      old?.dispose();
+    });
+  }
+
+  Future<void> _previewAvatar(CastPerson person, String path) async {
+    final t = widget.settings.theme;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        backgroundColor: t.raisedSurface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                person.name,
+                style: TextStyle(
+                  color: t.text,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ClipOval(
+                child: Image.file(
+                  File(path),
+                  key: ValueKey('${path}_$_avatarVersion'),
+                  width: 220,
+                  height: 220,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(dialogContext);
+                      _deleteOneAvatar(person.name);
+                    },
+                    child: const Text(
+                      '删除',
+                      style: TextStyle(color: Color(0xFFB3574D)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      Navigator.pop(dialogContext);
+                      _redrawOneAvatar(person, reroll: true);
+                    },
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('换一张'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _relations(ReadingTheme t, CastGraph g, int sel) {
     final p = g.people[sel];
     final background = _backgroundOf(p);
-    final portrait = _portraits[p.name];
+    final avatarPath = _avatars[p.name];
+    final isRedrawing = _redrawingName == p.name;
     final edges = g.edges.where((e) => e.a == sel || e.b == sel).toList()
       ..sort((x, y) => y.weight.compareTo(x.weight));
     return ListView(
@@ -1145,16 +1558,18 @@ class _CastGraphPageState extends State<CastGraphPage> {
       children: [
         Row(
           children: [
-            if (portrait != null) ...[
+            if (avatarPath != null) ...[
               GestureDetector(
-                onTap: () => _openPortrait(p),
-                child: PortraitHeadAvatar(
-                  path: portrait.path,
-                  head: portrait.head,
-                  radius: 20,
-                  borderColor: t.outline,
-                  borderWidth: 1.5,
-                  version: _portraitVersion,
+                onTap: isRedrawing ? null : () => _previewAvatar(p, avatarPath),
+                child: ClipOval(
+                  child: Image.file(
+                    File(avatarPath),
+                    key: ValueKey('${avatarPath}_$_avatarVersion'),
+                    width: 38,
+                    height: 38,
+                    fit: BoxFit.cover,
+                    cacheWidth: 120,
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
@@ -1175,18 +1590,31 @@ class _CastGraphPageState extends State<CastGraphPage> {
             ),
             if (AppPlatformSupport.hasImageGen && !_castActive)
               TextButton.icon(
-                onPressed: () => _openPortrait(p),
+                onPressed: _avatarRunning
+                    ? null
+                    : () => _redrawOneAvatar(p, reroll: avatarPath != null),
                 style: TextButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                 ),
-                icon: Icon(
-                  Icons.portrait_outlined,
-                  color: t.muted,
-                  size: 16,
-                ),
+                icon: isRedrawing
+                    ? SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.6,
+                          color: t.muted,
+                        ),
+                      )
+                    : Icon(
+                        avatarPath == null ? Icons.face_outlined : Icons.refresh,
+                        color: t.muted,
+                        size: 16,
+                      ),
                 label: Text(
-                  portrait == null ? '生成立绘' : '立绘',
+                  isRedrawing
+                      ? '生成中'
+                      : (avatarPath == null ? '头像' : '换头像'),
                   style: TextStyle(color: t.muted, fontSize: 12),
                 ),
               ),
@@ -1483,9 +1911,8 @@ class _GraphPainter extends CustomPainter {
   final String? Function(CastRelation) labelOf;
   final int? selected;
   final ReadingTheme theme;
-  final Map<String, CharacterPortrait> portraits;
-  final Map<String, ui.Image> portraitImages;
-  final int portraitVersion;
+  final Map<String, ui.Image> avatarImages;
+  final int avatarVersion;
 
   _GraphPainter({
     required this.graph,
@@ -1493,9 +1920,8 @@ class _GraphPainter extends CustomPainter {
     required this.labelOf,
     required this.selected,
     required this.theme,
-    required this.portraits,
-    required this.portraitImages,
-    required this.portraitVersion,
+    required this.avatarImages,
+    required this.avatarVersion,
   });
 
   @override
@@ -1527,27 +1953,27 @@ class _GraphPainter extends CustomPainter {
     for (var i = 0; i < graph.people.length; i++) {
       final c = _scaled(pos[i], rect);
       final name = graph.people[i].name;
-      final portrait = portraits[name];
-      final avatarImg = portrait != null ? portraitImages[name] : null;
+      final avatarImg = avatarImages[name];
       final r = _nodeRadiusFor(graph, i, hasAvatar: avatarImg != null);
       final isSel = selected == i;
       final dim = selected != null && !isSel && !_isNeighbor(i, selected!);
       final fill = theme.text.withValues(alpha: dim ? 0.18 : 0.9);
       canvas.drawCircle(c, r, Paint()..color = theme.background);
-      if (avatarImg != null && portrait != null) {
+      if (avatarImg != null) {
         final inner = Rect.fromCircle(center: c, radius: math.max(r - 1.5, 2));
+        final src = Rect.fromLTWH(
+          0,
+          0,
+          avatarImg.width.toDouble(),
+          avatarImg.height.toDouble(),
+        );
         canvas.save();
         canvas.clipPath(Path()..addOval(inner));
         final imgPaint = Paint()..filterQuality = FilterQuality.medium;
         if (dim) {
           imgPaint.color = const Color.fromRGBO(255, 255, 255, 0.28);
         }
-        canvas.drawImageRect(
-          avatarImg,
-          headSrcRect(avatarImg, portrait.head),
-          inner,
-          imgPaint,
-        );
+        canvas.drawImageRect(avatarImg, src, inner, imgPaint);
         canvas.restore();
       } else {
         canvas.drawCircle(
@@ -1604,5 +2030,5 @@ class _GraphPainter extends CustomPainter {
       old.pos != pos ||
       old.graph != graph ||
       old.theme != theme ||
-      old.portraitVersion != portraitVersion;
+      old.avatarVersion != avatarVersion;
 }
