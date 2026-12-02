@@ -670,6 +670,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
                   itemBuilder: (_, i) {
                     final item = webNovelLandmineItems[i];
                     return ListTile(
+                      dense: true,
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 20,
                         vertical: 2,
@@ -682,16 +683,12 @@ class _BookDetailPageState extends State<BookDetailPage> {
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                      subtitle: Text(
-                        item.$2,
-                        style: TextStyle(color: t.muted, fontSize: 11.5),
-                      ),
                       trailing: Icon(
                         Icons.chevron_right,
                         color: t.muted,
                         size: 18,
                       ),
-                      onTap: () => Navigator.pop(sheetContext, item.$3),
+                      onTap: () => Navigator.pop(sheetContext, item.$2),
                     );
                   },
                 ),
