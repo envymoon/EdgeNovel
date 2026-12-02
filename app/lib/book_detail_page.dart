@@ -787,9 +787,11 @@ class _BookDetailPageState extends State<BookDetailPage> {
                   reader: widget.reader,
                   info: info,
                   settings: widget.settings,
-                  lastChapter: widget.book.lastOpenedAt == null
-                      ? null
-                      : info.lastChapter,
+                  lastChapter: widget.reader.info?.id == widget.book.id
+                      ? widget.reader.chapterIndex
+                      : (widget.book.lastOpenedAt == null
+                          ? null
+                          : info.lastChapter),
                   annotations: _annotations,
                   completedChapters: _completedChapters,
                   onOpenChapter: _read,
@@ -1350,6 +1352,7 @@ class _ChapterSummaryPageState extends State<_ChapterSummaryPage> {
                   child: ScrollablePositionedList.builder(
                     itemScrollController: _scroll,
                     initialScrollIndex: last,
+                    initialAlignment: last > 0 ? 0.2 : 0.0,
                     padding: const EdgeInsets.fromLTRB(18, 0, 18, 36),
                     itemCount: chapters.length,
                     itemBuilder: (context, index) {

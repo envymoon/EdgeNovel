@@ -73,6 +73,8 @@ class _TocDrawerState extends State<TocDrawer> {
   /// The chapters a plate follows.
   Set<int> _plates = const {};
 
+  bool _userScrolled = false;
+
   @override
   void initState() {
     super.initState();
@@ -84,7 +86,26 @@ class _TocDrawerState extends State<TocDrawer> {
     if (id == null || widget.onPlate == null) return;
     try {
       final chapters = await plateChapters(bookId: id);
-      if (mounted) setState(() => _plates = chapters.toSet());
+      if (!mounted) return;
+      final next = chapters.toSet();
+      if (next.isEmpty) return;
+      setState(() => _plates = next);
+      // Inserting _PlateRow entries shifts row indices after initial build;
+      // re-anchor to the active chapter if the user hasn't started browsing.
+      if (_query.isEmpty && !_userScrolled) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _query.isNotEmpty || _userScrolled) return;
+          final info = widget.reader.info;
+          if (info == null || !_scroll.isAttached) return;
+          final rows = _rows(info);
+          final here = rows.indexWhere(
+            (r) => r is _ChapterRow && r.index == widget.reader.chapterIndex,
+          );
+          if (here >= 0) {
+            _scroll.jumpTo(index: here, alignment: 0.25);
+          }
+        });
+      }
     } catch (_) {}
   }
 
@@ -177,11 +198,17 @@ class _TocDrawerState extends State<TocDrawer> {
                         }
                         return '';
                       },
-                      child: ScrollablePositionedList.builder(
-                        itemScrollController: _scroll,
-                        itemPositionsListener: _positions,
-                        initialScrollIndex: here > 0 ? here : 0,
-                        itemCount: rows.length,
+                      child: NotificationListener<UserScrollNotification>(
+                        onNotification: (_) {
+                          _userScrolled = true;
+                          return false;
+                        },
+                        child: ScrollablePositionedList.builder(
+                          itemScrollController: _scroll,
+                          itemPositionsListener: _positions,
+                          initialScrollIndex: here > 0 ? here : 0,
+                          initialAlignment: here > 0 ? 0.25 : 0.0,
+                          itemCount: rows.length,
                         itemBuilder: (context, i) => switch (rows[i]) {
                           _VolumeRow(:final title) => Padding(
                             padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
@@ -298,6 +325,7 @@ class _TocDrawerState extends State<TocDrawer> {
                               },
                             ),
                         },
+                        ),
                       ),
                     ),
             ),
