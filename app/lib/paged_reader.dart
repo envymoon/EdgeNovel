@@ -287,11 +287,6 @@ class PagedReader extends StatefulWidget {
   final bool compactTapZones;
   final VoidCallback? onToggleControls;
 
-  /// Paging back off the chapter's first page, before the chapter before it
-  /// opens: true when the reader put something there (a 章间立绘), and this
-  /// chapter stays.
-  final bool Function()? onBackOffStart;
-
   /// Paging forward off the very last page of the final chapter (e.g. to open
   /// the end-of-book completion reading report).
   final VoidCallback? onForwardOffEnd;
@@ -303,9 +298,9 @@ class PagedReader extends StatefulWidget {
   /// page itself so it slides and turns with it. Placed at the page's foot.
   final Widget Function(int chapter, int page, int pages)? footer;
 
-  /// The 章间立绘 before this chapter and after it, if drawn: the page beside
-  /// the chapter's edge is then the plate, not the other chapter's page, so a
-  /// slide or a turn lands on it at once.
+  /// The 章间立绘 at the end of the previous chapter (`plateBefore`, used as
+  /// the preview sheet when paging back off page 0) and at the end of this
+  /// chapter (`plateAfter`, rendered as this chapter's natural trailing page).
   final String? plateBefore;
   final String? plateAfter;
 
@@ -319,7 +314,6 @@ class PagedReader extends StatefulWidget {
     this.onAnnotationSelection,
     this.compactTapZones = false,
     this.onToggleControls,
-    this.onBackOffStart,
     this.onForwardOffEnd,
     this.tts,
     this.footer,
@@ -438,15 +432,22 @@ class PagedReaderState extends State<PagedReader>
   }
 
   @override
-  void didUpdateWidget(PagedReader old) {
-    super.didUpdateWidget(old);
-    if (old.tts != widget.tts) {
-      old.tts?.removeListener(_onSpeech);
+  void didUpdateWidget(PagedReader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tts != widget.tts) {
+      oldWidget.tts?.removeListener(_onSpeech);
       widget.tts?.addListener(_onSpeech);
     }
-    if (old.plateBefore != widget.plateBefore ||
-        old.plateAfter != widget.plateAfter) {
-      _readyAround();
+    if (oldWidget.plateBefore != widget.plateBefore ||
+        oldWidget.plateAfter != widget.plateAfter) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _pages.isEmpty) return;
+        if (_ctrl?.hasClients == true && _page >= _totalPages) {
+          _ctrl!.jumpToPage((_totalPages - 1) + _lead);
+        }
+        widget.pageInfo.value = ((_page + 1).clamp(1, _totalPages), _totalPages);
+        _readyAround();
+      });
     }
   }
 
@@ -487,30 +488,41 @@ class PagedReaderState extends State<PagedReader>
   /// words.
   bool get _slides => !_curlMode && !widget.annotationMode;
 
+  /// Total pages in this chapter, including its trailing 章间立绘 page if any.
+  int get _totalPages => _pages.length + (widget.plateAfter != null ? 1 : 0);
+
+  /// Next chapter open will land on its last page (e.g. jumping to a plate).
+  void landAtEnd() {
+    _landAtEnd = true;
+  }
+
+  /// Jump directly to this chapter's trailing plate page if present.
+  void jumpToPlate() {
+    if (widget.plateAfter == null || _ctrl?.hasClients != true) return;
+    _dropCurl();
+    _ctrl!.jumpToPage(_pages.length + _lead);
+  }
+
   /// [_lead] and [_trail] as the chapters either side are cut now.
   (int, int) get _edges {
     final c = widget.reader.chapterIndex;
     if (!_slides) return (0, 0);
     return (
       c > 0 && (widget.plateBefore != null || _laidOut[c - 1] != null) ? 1 : 0,
-      widget.plateAfter != null || _laidOut[c + 1] != null ? 1 : 0,
+      _laidOut[c + 1] != null ? 1 : 0,
     );
   }
 
   /// A slide has come to rest. On the page of the chapter beside this one,
-  /// that chapter opens there; back into the chapter before, the plate
-  /// between them comes first, over this chapter's first page.
+  /// that chapter opens there; back into the chapter before lands on its last
+  /// page (which is its trailing plate when one exists).
   void _settled() {
     if (_crossing || _ctrl?.hasClients != true) return;
     final page = _page;
-    if (page >= _pages.length) {
+    if (page >= _totalPages) {
       _crossing = true;
       widget.reader.next();
     } else if (page < 0) {
-      if (widget.onBackOffStart?.call() ?? false) {
-        _ctrl!.jumpToPage(_lead);
-        return;
-      }
       _crossing = true;
       _landAtEnd = true;
       widget.reader.prev();
@@ -518,12 +530,10 @@ class PagedReaderState extends State<PagedReader>
   }
 
   /// Turn one page; roll into the neighbouring chapter at either edge.
-  /// [pastPlate]: back from the plate before this chapter, so on into the
-  /// chapter before without showing it again.
-  void turn(int dir, {bool pastPlate = false}) {
+  void turn(int dir) {
     // A tap while a page is still turning: that one lands at once.
     if (_curl != null && _dragDir != 1 && _dragDir != -1) _endCurl();
-    if (_curlMode && !pastPlate && _curl == null) {
+    if (_curlMode && _curl == null) {
       final h = _box.height;
       if (_startCurl(dir, h)) {
         if (_curl != null) {
@@ -539,9 +549,9 @@ class PagedReaderState extends State<PagedReader>
     }
     final r = widget.reader;
     // On the page of the chapter beside this one, which is opening.
-    if (_crossing || _page < 0 || _page >= _pages.length) return;
+    if (_crossing || _page < 0 || _page >= _totalPages) return;
     final target = _page + dir;
-    if (target >= 0 && target < _pages.length) {
+    if (target >= 0 && target < _totalPages) {
       // A tap shows the next page at once: a slide, however short, is felt as
       // the page catching before it turns. Dragging still slides.
       _ctrl?.jumpToPage(target + _lead);
@@ -554,7 +564,6 @@ class PagedReaderState extends State<PagedReader>
         r.next();
       }
     } else if (r.chapterIndex > 0) {
-      if (!pastPlate && (widget.onBackOffStart?.call() ?? false)) return;
       _landAtEnd = true;
       r.prev();
     }
@@ -614,14 +623,6 @@ class PagedReaderState extends State<PagedReader>
       here?.dispose();
       there?.dispose();
       return false;
-    }
-    if (dir < 0 &&
-        _page == 0 &&
-        widget.plateBefore == null &&
-        (widget.onBackOffStart?.call() ?? false)) {
-      here.dispose();
-      there.dispose();
-      return true;
     }
     setState(() {
       _curlDir = dir;
@@ -688,15 +689,8 @@ class PagedReaderState extends State<PagedReader>
     }
     curl.at.value = dir > 0 ? curl.gone : curl.corner;
     final target = _page + dir;
-    if (target >= 0 && target < _pages.length) {
+    if (target >= 0 && target < _totalPages) {
       _ctrl?.jumpToPage(target + _lead);
-      _dropCurl();
-      return;
-    }
-    // Back onto the plate before this chapter: it is put up over the page.
-    if (dir < 0 &&
-        widget.plateBefore != null &&
-        (widget.onBackOffStart?.call() ?? false)) {
       _dropCurl();
       return;
     }
@@ -844,14 +838,16 @@ class PagedReaderState extends State<PagedReader>
     if (r.chapterIndex != _chapter) {
       _crossing = false;
       // Fresh chapter: open on the restored paragraph (0 unless a book was
-      // just reopened), or on the last page when paging backwards into it.
+      // just reopened), or on the last page (including trailing plate) when
+      // paging backwards into it.
       _chapter = r.chapterIndex;
       initial = _landAtEnd
-          ? _pages.length - 1
+          ? _totalPages - 1
           : _pageContaining(r.initialParagraph);
       _landAtEnd = false;
-      _topPara = _pages[initial].firstPara;
-      _topStart = _pages[initial].firstStart;
+      final textIdx = initial.clamp(0, _pages.length - 1);
+      _topPara = _pages[textIdx].firstPara;
+      _topStart = _pages[textIdx].firstStart;
       r.noteSeen(_topPara, _topStart);
     } else {
       // Same text, new geometry: stay on the words being read. The spot itself
@@ -866,10 +862,10 @@ class PagedReaderState extends State<PagedReader>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       old?.dispose();
       if (mounted) {
-        widget.pageInfo.value = (initial + 1, _pages.length);
+        widget.pageInfo.value = (initial + 1, _totalPages);
         widget.reader.recordChapterViewport(
           atStart: initial == 0,
-          atEnd: initial == _pages.length - 1,
+          atEnd: initial == _totalPages - 1,
         );
         _readyAround();
       }
@@ -913,11 +909,12 @@ class PagedReaderState extends State<PagedReader>
   }
 
   /// The pages one turn away from [_shown], in this chapter, the one beside
-  /// it or a plate between them, each with the key its copy is drawn under.
+  /// it or a plate at a chapter's end, each with the key its copy is drawn under.
   List<(Widget, GlobalKey)> _neighbours(ReadingTheme t) {
-    if (_shown < 0 || _shown >= _pages.length) return const [];
+    if (_shown < 0 || _shown >= _totalPages) return const [];
     final c = widget.reader.chapterIndex;
     final n = _pages.length;
+    final total = _totalPages;
     Widget page(BookPage p, int chapter, int at, int of) => _sheet(
       _PageView(
         page: p,
@@ -935,15 +932,22 @@ class PagedReaderState extends State<PagedReader>
     final after = widget.plateAfter;
     return [
       if (_shown > 0)
-        (page(_pages[_shown - 1], c, _shown - 1, n), _prevKey)
+        (page(_pages[_shown - 1], c, _shown - 1, total), _prevKey)
       else if (before != null && c > 0)
         (PlateView.picture(before, t), _prevKey)
       else if (_laidOut[c - 1]?.$2 case final prev?)
         (page(prev.last, c - 1, prev.length - 1, prev.length), _prevKey),
       if (_shown < n - 1)
-        (page(_pages[_shown + 1], c, _shown + 1, n), _nextKey)
-      else if (after != null)
-        (PlateView.picture(after, t), _nextKey)
+        (page(_pages[_shown + 1], c, _shown + 1, total), _nextKey)
+      else if (_shown == n - 1 && after != null)
+        (
+          PlateView.picture(
+            after,
+            t,
+            footer: widget.footer?.call(c, n, total),
+          ),
+          _nextKey,
+        )
       else if (_laidOut[c + 1]?.$2 case final next?)
         (page(next.first, c + 1, 0, next.length), _nextKey),
     ];
@@ -1069,7 +1073,7 @@ class PagedReaderState extends State<PagedReader>
                   final dir = moved.dx < 0 ? 1 : -1;
                   if (_dragTurns(dir)) turn(dir);
                 } else if (moved.dx < 0 &&
-                    _downPage >= _pages.length - 1 &&
+                    _downPage >= _totalPages - 1 &&
                     _trail == 0) {
                   // No page of the next chapter to slide into yet.
                   turn(1);
@@ -1157,40 +1161,47 @@ class PagedReaderState extends State<PagedReader>
         physics: (_curlMode || widget.annotationMode)
             ? const NeverScrollableScrollPhysics()
             : null,
-        itemCount: _lead + _pages.length + _trail,
+        itemCount: _lead + _totalPages + _trail,
         onPageChanged: (at) {
           final i = at - _lead;
-          if (i < 0 || i >= _pages.length) return;
-          _topPara = _pages[i].firstPara;
-          _topStart = _pages[i].firstStart;
-          widget.reader.onVisibleParagraph(_topPara);
-          widget.reader.noteSeen(_topPara, _topStart);
-          widget.pageInfo.value = (i + 1, _pages.length);
+          if (i < 0 || i >= _totalPages) return;
+          if (i < _pages.length) {
+            _topPara = _pages[i].firstPara;
+            _topStart = _pages[i].firstStart;
+            widget.reader.onVisibleParagraph(_topPara);
+            widget.reader.noteSeen(_topPara, _topStart);
+          }
+          widget.pageInfo.value = (i + 1, _totalPages);
           widget.reader.recordChapterViewport(
             atStart: i == 0,
-            atEnd: i == _pages.length - 1,
+            atEnd: i == _totalPages - 1,
           );
         },
         itemBuilder: (context, at) {
           final i = at - _lead;
           final c = widget.reader.chapterIndex;
-          // A plate between this chapter and the one beside it.
-          final plate = i < 0
-              ? widget.plateBefore
-              : i >= _pages.length
-              ? widget.plateAfter
-              : null;
-          if (plate != null) return PlateView.picture(plate, t);
+          // Preview of previous chapter's trailing plate when sliding back off page 0.
+          if (i < 0 && widget.plateBefore != null) {
+            return PlateView.picture(widget.plateBefore!, t);
+          }
+          // This chapter's own trailing plate as its final page.
+          if (i == _pages.length && widget.plateAfter != null) {
+            return PlateView.picture(
+              widget.plateAfter!,
+              t,
+              footer: widget.footer?.call(c, i, _totalPages),
+            );
+          }
           // The page of the chapter beside this one: its text only.
           final before = i < 0 ? _laidOut[c - 1]?.$2 : null;
-          final after = i >= _pages.length ? _laidOut[c + 1]?.$2 : null;
+          final after = i >= _totalPages ? _laidOut[c + 1]?.$2 : null;
           final beside = before?.last ?? after?.first;
           final n = _pages.length;
           final (chapter, place, of) = before != null
               ? (c - 1, before.length - 1, before.length)
               : after != null
               ? (c + 1, 0, after.length)
-              : (c, i.clamp(0, n - 1), n);
+              : (c, i.clamp(0, n - 1), _totalPages);
           return _sheet(
             _PageView(
               page: beside ?? _pages[i.clamp(0, n - 1)],

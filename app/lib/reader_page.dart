@@ -451,7 +451,6 @@ class _ReaderPageState extends State<ReaderPage> {
       return;
     }
     spokenChapterWanted.value = null;
-    if (_plate != null) _closePlate();
     if (widget.reader.chapterIndex != chapter) {
       if (_tts.playing || _tts.hasQueue) await _tts.stop();
       await widget.reader.goToChapter(chapter);
@@ -745,49 +744,70 @@ class _ReaderPageState extends State<ReaderPage> {
     );
   }
 
-  void _openBookDetail() {
-    final book = _currentBook;
+  Future<void> _openBookDetail() async {
+    var book = _currentBook;
+    if (book == null) {
+      await widget.reader.loadLibrary();
+      if (!mounted) return;
+      book = _currentBook;
+    }
     if (book == null) return;
-    _openPage(
-      BookDetailPage(
-        book: book,
-        reader: widget.reader,
-        settings: widget.settings,
-        onRead: (chapter, offset) async {
-          if (chapter != null) {
-            if (offset == null) {
-              await widget.reader.goToChapter(chapter);
-            } else {
-              await widget.reader.goToOffset(chapter, offset);
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BookDetailPage(
+          book: book!,
+          reader: widget.reader,
+          settings: widget.settings,
+          onRead: (chapter, offset) async {
+            if (chapter != null) {
+              if (offset == null) {
+                await widget.reader.goToChapter(chapter);
+              } else {
+                await widget.reader.goToOffset(chapter, offset);
+              }
             }
-          }
-          if (mounted) Navigator.pop(context);
-        },
+            if (mounted) Navigator.pop(context);
+          },
+        ),
       ),
     );
+    if (mounted) _reloadPlates();
   }
 
-  /// The 章间立绘 on screen, between the chapter just finished and the next:
-  /// a page of its own, over the start of the chapter it leads into.
-  String? _plate;
+  /// All 章间立绘 drawn for the current book, keyed by the chapter index they
+  /// follow. Loaded once per book so page turns know synchronously whether a
+  /// chapter ends with a plate — zero stutter, zero overlay.
   int? _plateBook;
   int _plateChapter = -1;
+  Map<int, String> _bookPlates = const {};
 
-  /// The plate drawn before the chapter being read, and after it, if any.
-  String? _plateBefore;
-  String? _plateAfter;
+  String? get _plateBefore => _bookPlates[widget.reader.chapterIndex - 1];
+  String? get _plateAfter => _bookPlates[widget.reader.chapterIndex];
 
-  /// [_plate] fades in: not when it came on as a page, turned onto.
-  bool _plateFade = true;
+  void _reloadPlates() {
+    final book = widget.reader.info?.id;
+    if (book == null) return;
+    listPlates(bookId: book).then((items) {
+      if (!mounted || widget.reader.info?.id != book) return;
+      setState(() {
+        _bookPlates = {for (final item in items) item.chapter: item.path};
+      });
+    });
+  }
 
-  /// Reading on from a chapter a plate was drawn after shows it first, and
-  /// paging back off the next chapter's first page shows it again
-  /// ([_plateOnTheWayBack]). A jump from the table of contents does not.
   void _onChapter() {
     final book = widget.reader.info?.id;
     final chapter = widget.reader.chapterIndex;
     if (book == null || (book == _plateBook && chapter == _plateChapter)) {
       return;
+    }
+    final newBook = book != _plateBook;
+    _plateBook = book;
+    _plateChapter = chapter;
+    if (newBook) {
+      _bookPlates = const {};
+      _reloadPlates();
     }
     EasterEggEngine.instance.onChapterChanged(
       chapterIndex: chapter,
@@ -796,97 +816,40 @@ class _ReaderPageState extends State<ReaderPage> {
       bookTitle: widget.reader.info?.title ?? '',
       enabled: widget.settings.easterEggs,
     );
-    final onward = book == _plateBook && chapter == _plateChapter + 1;
-    // Known already: the page turned onto was this plate, so it stays up.
-    final arriving = onward ? _plateAfter : null;
-    _plateBook = book;
-    _plateChapter = chapter;
-    _plateBefore = arriving;
-    _plateAfter = null;
-    setState(() {
-      _plate = arriving;
-      _plateFade = false;
-    });
-    bool still() =>
-        mounted &&
-        widget.reader.info?.id == book &&
-        widget.reader.chapterIndex == chapter;
-    // Any plate drawn for the chapter shows, whatever spacing drew it.
-    if (chapter > 0 && arriving == null) {
-      platePath(bookId: book, chapter: chapter - 1).then((path) {
-        if (path == null || !still()) return;
-        setState(() {
-          _plateBefore = path;
-          if (onward) {
-            _plate = path;
-            _plateFade = true;
-          }
-        });
-      });
-    }
-    if (chapter + 1 < (widget.reader.info?.chapters.length ?? 0)) {
-      platePath(bookId: book, chapter: chapter).then((path) {
-        if (path != null && still()) setState(() => _plateAfter = path);
-      });
-    }
   }
 
-  void _closePlate() => setState(() => _plate = null);
-
-  /// Paging back off a chapter's first page: the plate before it comes first.
-  bool _plateOnTheWayBack() {
-    final path = _plateBefore;
-    if (path == null || _plate != null) return false;
-    setState(() {
-      _plate = path;
-      _plateFade = !_isPaged;
-    });
-    return true;
-  }
-
-  /// Back from the plate: by pages, into the chapter before it, at its end.
-  /// Scrolling never crosses a chapter's edge, so there it only closes.
-  void _plateBack() {
-    _closePlate();
-    if (_isPaged) _pagedKey.currentState?.turn(-1, pastPlate: true);
-  }
-
-  /// From the table of contents: the plate after [chapter], over the start of
-  /// the chapter it leads into.
+  /// From the table of contents: open [chapter] directly on its trailing plate.
   Future<void> _showPlate(int chapter) async {
     final info = widget.reader.info;
     if (info == null) return;
-    final path = await platePath(bookId: info.id, chapter: chapter);
-    if (path == null || !mounted) return;
-    final next = chapter + 1 < info.chapters.length ? chapter + 1 : chapter;
-    await widget.reader.goToChapter(next);
-    if (!mounted || widget.reader.info?.id != info.id) return;
-    _plateBook = info.id;
-    _plateChapter = widget.reader.chapterIndex;
-    _plateBefore = next == chapter + 1 ? path : null;
-    setState(() {
-      _plate = path;
-      _plateFade = true;
-    });
+    var path = _bookPlates[chapter];
+    if (path == null) {
+      path = await platePath(bookId: info.id, chapter: chapter);
+      if (path == null || !mounted) return;
+      setState(() {
+        _bookPlates = Map<int, String>.from(_bookPlates)..[chapter] = path!;
+      });
+    }
+    if (widget.reader.chapterIndex == chapter) {
+      if (_isPaged) {
+        _pagedKey.currentState?.jumpToPlate();
+      } else if (_itemScroll.isAttached) {
+        _itemScroll.jumpTo(index: widget.reader.paragraphs.length);
+      }
+      return;
+    }
+    if (_isPaged) {
+      _pagedKey.currentState?.landAtEnd();
+      await widget.reader.goToChapter(chapter);
+    } else {
+      await widget.reader.goToChapter(chapter);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _itemScroll.isAttached) {
+          _itemScroll.jumpTo(index: widget.reader.paragraphs.length);
+        }
+      });
+    }
   }
-
-  Widget _withPlate(ReadingTheme t, Widget page, {required bool compact}) =>
-      Stack(
-        children: [
-          page,
-          if (_plate != null)
-            Positioned.fill(
-              child: PlateView(
-                path: _plate!,
-                theme: t,
-                compactTapZones: compact,
-                onForward: _closePlate,
-                onBack: _plateBack,
-                fade: _plateFade,
-              ),
-            ),
-        ],
-      );
 
   /// Chapter navigation by hand invalidates the read-aloud queue, so stop it.
   void _navChapter(void Function() go) {
@@ -906,7 +869,8 @@ class _ReaderPageState extends State<ReaderPage> {
       _observedChapter = widget.reader.chapterIndex;
       _atChapterEnd = false;
     }
-    final last = widget.reader.paragraphs.length - 1;
+    final last =
+        widget.reader.paragraphs.length - 1 + (_plateAfter != null ? 1 : 0);
     _atChapterEnd =
         last >= 0 &&
         visible.any(
@@ -961,14 +925,31 @@ class _ReaderPageState extends State<ReaderPage> {
       final isLastChapter =
           info != null && widget.reader.chapterIndex >= info.chapters.length - 1;
       final paraCount = widget.reader.paragraphs.length;
+      final platePathNow = _plateAfter;
+      final hasPlate = platePathNow != null;
+      final extraCount = (hasPlate ? 1 : 0) + (isLastChapter ? 1 : 0);
       return ScrollablePositionedList.builder(
         key: ValueKey(widget.reader.chapterIndex),
         initialScrollIndex: widget.reader.initialParagraph,
         itemScrollController: _itemScroll,
         itemPositionsListener: _positions,
-        itemCount: paraCount + (isLastChapter ? 1 : 0),
+        itemCount: paraCount + extraCount,
         itemBuilder: (context, i) {
-          if (isLastChapter && i == paraCount) {
+          if (hasPlate && i == paraCount) {
+            return WheelGlide(
+              scale: widget.settings.wheelScale,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  readerPadding.left,
+                  18,
+                  readerPadding.right,
+                  isLastChapter ? 16 : readerPadding.bottom,
+                ),
+                child: Center(child: PlateView.inline(platePathNow, t)),
+              ),
+            );
+          }
+          if (isLastChapter && i == paraCount + (hasPlate ? 1 : 0)) {
             return WheelGlide(
               scale: widget.settings.wheelScale,
               child: Padding(
@@ -1173,17 +1154,6 @@ class _ReaderPageState extends State<ReaderPage> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent e) {
     if (e is KeyUpEvent) return KeyEventResult.ignored;
-    if (_plate != null) {
-      final key = e.logicalKey;
-      if (key == LogicalKeyboardKey.pageUp ||
-          key == LogicalKeyboardKey.arrowLeft ||
-          key == LogicalKeyboardKey.arrowUp) {
-        _plateBack();
-      } else {
-        _closePlate();
-      }
-      return KeyEventResult.handled;
-    }
     final key = e.logicalKey;
     if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.pageDown) {
       _page(1);
@@ -1478,91 +1448,86 @@ class _ReaderPageState extends State<ReaderPage> {
               ),
               body: Stack(
                 children: [
-                  _withPlate(
-                    t,
-                    compact: compact,
-                    _textArea(
-                  barsOverText: barsOverText,
-                  showControls: showControls,
-                  systemInsets: systemInsets - onPaper,
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: widget.settings.pageWidth,
-                      ),
-                      child: _isPaged
-                          // The footer sits in the page's bottom margin, so
-                          // showing it moves no line.
-                          ? Stack(
-                              children: [
-                                PagedReader(
-                                  key: _pagedKey,
-                                  reader: widget.reader,
-                                  settings: widget.settings,
-                                  padding: readerPadding,
-                                  pageInfo: _pageInfo,
-                                  annotationMode: _annotationMode,
-                                  onAnnotationSelection: _setAnnotationDraft,
-                                  compactTapZones: compact,
-                                  onToggleControls: _toggleChrome,
-                                  onBackOffStart: _plateOnTheWayBack,
-                                  onForwardOffEnd: _openFinishReport,
-                                  plateBefore: _plateBefore,
-                                  plateAfter: _plateAfter,
-                                  tts: _tts,
-                                  footer: footer
-                                      ? (chapter, page, pages) => Padding(
-                                          padding: EdgeInsets.fromLTRB(
-                                            readerPadding.left,
-                                            0,
-                                            readerPadding.right,
-                                            6 + onPaper.bottom,
-                                          ),
-                                          child: _pageFooter(
-                                            info,
-                                            t,
-                                            chapter,
-                                            page,
-                                            pages,
-                                          ),
-                                        )
-                                      : null,
-                                ),
-                              ],
-                            )
-                          // The list is rebuilt per chapter and opens directly on the
-                          // restored paragraph: scrolling to it after building would be
-                          // a visible jump.
-                          : GestureDetector(
-                              behavior: HitTestBehavior.translucent,
-                              onTap: compact && !_annotationMode
-                                  ? _toggleChrome
-                                  : null,
-                              child: Column(
+                  _textArea(
+                    barsOverText: barsOverText,
+                    showControls: showControls,
+                    systemInsets: systemInsets - onPaper,
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: widget.settings.pageWidth,
+                        ),
+                        child: _isPaged
+                            // The footer sits in the page's bottom margin, so
+                            // showing it moves no line.
+                            ? Stack(
                                 children: [
-                                  Expanded(
-                                    child: _scrollList(
-                                      readerPadding,
-                                      t,
-                                      compact: compact,
-                                    ),
+                                  PagedReader(
+                                    key: _pagedKey,
+                                    reader: widget.reader,
+                                    settings: widget.settings,
+                                    padding: readerPadding,
+                                    pageInfo: _pageInfo,
+                                    annotationMode: _annotationMode,
+                                    onAnnotationSelection: _setAnnotationDraft,
+                                    compactTapZones: compact,
+                                    onToggleControls: _toggleChrome,
+                                    onForwardOffEnd: _openFinishReport,
+                                    plateBefore: _plateBefore,
+                                    plateAfter: _plateAfter,
+                                    tts: _tts,
+                                    footer: footer
+                                        ? (chapter, page, pages) => Padding(
+                                            padding: EdgeInsets.fromLTRB(
+                                              readerPadding.left,
+                                              0,
+                                              readerPadding.right,
+                                              6 + onPaper.bottom,
+                                            ),
+                                            child: _pageFooter(
+                                              info,
+                                              t,
+                                              chapter,
+                                              page,
+                                              pages,
+                                            ),
+                                          )
+                                        : null,
                                   ),
-                                  if (footer)
-                                    Padding(
-                                      padding: EdgeInsets.fromLTRB(
-                                        readerPadding.left,
-                                        4,
-                                        readerPadding.right,
-                                        6,
-                                      ),
-                                      child: _footer(info, t),
-                                    ),
                                 ],
+                              )
+                            // The list is rebuilt per chapter and opens directly on the
+                            // restored paragraph: scrolling to it after building would be
+                            // a visible jump.
+                            : GestureDetector(
+                                behavior: HitTestBehavior.translucent,
+                                onTap: compact && !_annotationMode
+                                    ? _toggleChrome
+                                    : null,
+                                child: Column(
+                                  children: [
+                                    Expanded(
+                                      child: _scrollList(
+                                        readerPadding,
+                                        t,
+                                        compact: compact,
+                                      ),
+                                    ),
+                                    if (footer)
+                                      Padding(
+                                        padding: EdgeInsets.fromLTRB(
+                                          readerPadding.left,
+                                          4,
+                                          readerPadding.right,
+                                          6,
+                                        ),
+                                        child: _footer(info, t),
+                                      ),
+                                  ],
+                                ),
                               ),
-                            ),
+                      ),
                     ),
-                  ),
-                ),
                   ),
                   EasterEggBannerOverlay(theme: t),
                 ],

@@ -1481,7 +1481,10 @@ class ReaderState extends ChangeNotifier {
     final path = readingSessionStore?.activeBookPath;
     if (path == null) return false;
     await open(path);
-    if (isOpen) return true;
+    if (isOpen) {
+      unawaited(loadLibrary());
+      return true;
+    }
     await readingSessionStore?.clear();
     error = null;
     notifyListeners();
