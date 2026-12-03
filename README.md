@@ -50,11 +50,13 @@
 
 | 平台 | 下载 |
 | --- | --- |
-| Windows | [挚阅 1.5.5](https://github.com/envymoon/EdgeNovel/releases/tag/windows-v1.5.5)（解压后运行 `novel.exe`，整个文件夹一起保留） |
-| Android | [挚阅 1.5.5](https://github.com/envymoon/EdgeNovel/releases/tag/android-v1.5.5)（ARM64，升级请直接覆盖安装） |
-| iOS | [挚阅 1.5.5](https://github.com/envymoon/EdgeNovel/releases/tag/ios-v1.5.5)（未签名，需自行签名后覆盖安装） |
+| Windows | [挚阅 1.5.6](https://github.com/envymoon/EdgeNovel/releases/tag/windows-v1.5.6)（解压后运行 `novel.exe`，整个文件夹一起保留） |
+| Android | [挚阅 1.5.6](https://github.com/envymoon/EdgeNovel/releases/tag/android-v1.5.6)（ARM64，升级请直接覆盖安装） |
+| iOS | [挚阅 1.5.6](https://github.com/envymoon/EdgeNovel/releases/tag/ios-v1.5.6)（未签名，需自行签名后覆盖安装） |
 
 ## 版本更新
+
+**1.5.6**（Windows / Android / iOS）　新增「问问挚阅」与「网文排雷」功能。
 
 **1.5.5**（Windows / Android / iOS）　修复了一些已知问题。
 
