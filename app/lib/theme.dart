@@ -242,6 +242,16 @@ class ReadingSettings extends ChangeNotifier {
   int gestureNodAngle = 12;
   int gestureEyeHold = 450;
 
+  /// Experimental eye-gaze bottom page turn settings (Face ID iPhone only).
+  /// `gestureGazeLine`: vertical threshold in % of screen height (55..95).
+  /// `gestureGazeHold`: dwell time in ms (300..1500).
+  /// `gestureGazeOffset`: vertical calibration offset in % (-35..35).
+  /// `gestureGazeCorner`: when true, require bottom-right zone (x >= 52%).
+  int gestureGazeLine = 78;
+  int gestureGazeHold = 600;
+  int gestureGazeOffset = 0;
+  bool gestureGazeCorner = false;
+
   /// The light theme the night switch goes back to.
   int dayThemeIndex = defaultThemeIndex;
 
@@ -366,6 +376,14 @@ class ReadingSettings extends ChangeNotifier {
     s.gestureTurnAngle = p.getInt('gestureTurnAngle') ?? s.gestureTurnAngle;
     s.gestureNodAngle = p.getInt('gestureNodAngle') ?? s.gestureNodAngle;
     s.gestureEyeHold = p.getInt('gestureEyeHold') ?? s.gestureEyeHold;
+    s.gestureGazeLine =
+        (p.getInt('gestureGazeLine') ?? s.gestureGazeLine).clamp(55, 95);
+    s.gestureGazeHold =
+        (p.getInt('gestureGazeHold') ?? s.gestureGazeHold).clamp(300, 1500);
+    s.gestureGazeOffset =
+        (p.getInt('gestureGazeOffset') ?? s.gestureGazeOffset).clamp(-35, 35);
+    s.gestureGazeCorner =
+        p.getBool('gestureGazeCorner') ?? s.gestureGazeCorner;
     s.dayThemeIndex = (p.getInt('dayThemeIndex') ?? s.dayThemeIndex).clamp(
       0,
       readingThemes.length - 1,
@@ -484,7 +502,15 @@ class ReadingSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setGestureLines({int? turn, int? nod, int? hold}) {
+  void setGestureLines({
+    int? turn,
+    int? nod,
+    int? hold,
+    int? gazeLine,
+    int? gazeHold,
+    int? gazeOffset,
+    bool? gazeCorner,
+  }) {
     if (turn != null) {
       gestureTurnAngle = turn;
       _prefs?.setInt('gestureTurnAngle', turn);
@@ -497,6 +523,22 @@ class ReadingSettings extends ChangeNotifier {
       gestureEyeHold = hold;
       _prefs?.setInt('gestureEyeHold', hold);
     }
+    if (gazeLine != null) {
+      gestureGazeLine = gazeLine.clamp(55, 95);
+      _prefs?.setInt('gestureGazeLine', gestureGazeLine);
+    }
+    if (gazeHold != null) {
+      gestureGazeHold = gazeHold.clamp(300, 1500);
+      _prefs?.setInt('gestureGazeHold', gestureGazeHold);
+    }
+    if (gazeOffset != null) {
+      gestureGazeOffset = gazeOffset.clamp(-35, 35);
+      _prefs?.setInt('gestureGazeOffset', gestureGazeOffset);
+    }
+    if (gazeCorner != null) {
+      gestureGazeCorner = gazeCorner;
+      _prefs?.setBool('gestureGazeCorner', gestureGazeCorner);
+    }
     notifyListeners();
   }
 
@@ -505,6 +547,10 @@ class ReadingSettings extends ChangeNotifier {
     'turn': gestureTurnAngle,
     'nod': gestureNodAngle,
     'hold': gestureEyeHold,
+    'gazeLine': gestureGazeLine,
+    'gazeHold': gestureGazeHold,
+    'gazeOffset': gestureGazeOffset,
+    'gazeCorner': gestureGazeCorner ? 1 : 0,
   };
 
   /// Switch a gesture on to turn [way] (1 forward, -1 back), or off with 0.

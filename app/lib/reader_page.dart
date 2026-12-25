@@ -310,7 +310,6 @@ class _ReaderPageState extends State<ReaderPage> {
 
   /// Its page watches every gesture while open; the book goes back to the
   /// ones switched on after.
-  // ignore: unused_element
   Future<void> _openGestureTurn() async {
     await Navigator.push(
       context,
@@ -1444,7 +1443,7 @@ class _ReaderPageState extends State<ReaderPage> {
                 onEasterEggs: () => _openPage(
                   EasterEggsPage(settings: widget.settings),
                 ),
-                onGestureTurn: null,
+                onGestureTurn: GestureTurn.available ? _openGestureTurn : null,
               ),
               body: Stack(
                 children: [
@@ -1530,6 +1529,48 @@ class _ReaderPageState extends State<ReaderPage> {
                     ),
                   ),
                   EasterEggBannerOverlay(theme: t),
+                  if (GestureTurn.available &&
+                      widget.settings.gestureTurn &&
+                      widget.settings.gestureActions.containsKey('gazeBottom'))
+                    Positioned(
+                      left: widget.settings.gestureGazeCorner ? null : 28,
+                      right: 28,
+                      bottom: math.max(8.0, systemInsets.bottom * 0.45),
+                      child: IgnorePointer(
+                        child: ValueListenableBuilder<GazeStatus>(
+                          valueListenable: GestureTurn.instance.gaze,
+                          builder: (context, g, _) {
+                            if (!g.tracking || g.progress <= 0.04) {
+                              return const SizedBox.shrink();
+                            }
+                            final accent =
+                                Theme.of(context).colorScheme.primary;
+                            return Align(
+                              alignment: widget.settings.gestureGazeCorner
+                                  ? Alignment.bottomRight
+                                  : Alignment.bottomCenter,
+                              child: SizedBox(
+                                width: widget.settings.gestureGazeCorner
+                                    ? 96
+                                    : 140,
+                                height: 3,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(2),
+                                  child: LinearProgressIndicator(
+                                    value: g.progress.clamp(0.0, 1.0),
+                                    backgroundColor:
+                                        t.muted.withValues(alpha: 0.16),
+                                    valueColor: AlwaysStoppedAnimation(
+                                      accent.withValues(alpha: 0.78),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
                 ],
               ),
               bottomNavigationBar: showControls

@@ -1,6 +1,27 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+/// Real-time eye-gaze ray projection onto the portrait screen (Face ID only).
+class GazeStatus {
+  final bool depthSupported;
+  final bool tracking;
+  final double x;
+  final double y;
+  final double rawY;
+  final double progress;
+  final bool armed;
+
+  const GazeStatus({
+    this.depthSupported = false,
+    this.tracking = false,
+    this.x = 0.5,
+    this.y = 0.5,
+    this.rawY = 0.5,
+    this.progress = 0.0,
+    this.armed = true,
+  });
+}
+
 /// 隔空翻页: the front camera watched by the phone's own face and hand
 /// recognition (AppDelegate.swift, GestureWatch). Nothing is downloaded and
 /// nothing is kept; the camera runs only while a reader or the settings page
@@ -22,6 +43,17 @@ class GestureTurn {
             (m['turn'] as num? ?? 0).toDouble(),
             (m['nod'] as num? ?? 0).toDouble(),
           );
+          final depth = m['depth'] == true;
+          final hasGaze = m['gazeX'] != null && m['gazeY'] != null;
+          gaze.value = GazeStatus(
+            depthSupported: depth,
+            tracking: hasGaze,
+            x: (m['gazeX'] as num? ?? 0.5).toDouble(),
+            y: (m['gazeY'] as num? ?? 0.5).toDouble(),
+            rawY: (m['gazeRawY'] as num? ?? 0.5).toDouble(),
+            progress: (m['gazeProgress'] as num? ?? 0.0).toDouble(),
+            armed: m['gazeArmed'] != false,
+          );
       }
     });
   }
@@ -35,6 +67,7 @@ class GestureTurn {
 
   /// What each name is called, in the order they are offered.
   static const names = <String, String>{
+    'gazeBottom': '视线到页底（实验）',
     'turnLeft': '向左转头',
     'turnRight': '向右转头',
     'nod': '点头',
@@ -55,6 +88,9 @@ class GestureTurn {
 
   /// How far the head is turned and dropped right now, in degrees.
   final angles = ValueNotifier<(double, double)>((0, 0));
+
+  /// Latest eye-gaze projection onto the portrait screen (Face ID only).
+  final gaze = ValueNotifier<GazeStatus>(const GazeStatus());
 
   var _users = 0;
 
@@ -97,6 +133,7 @@ class GestureTurn {
     _users--;
     if (_users > 0) return;
     seen.value = (false, false);
+    gaze.value = const GazeStatus();
     try {
       await _channel.invokeMethod('stop');
     } on PlatformException {
