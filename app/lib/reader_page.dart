@@ -276,30 +276,22 @@ class _ReaderPageState extends State<ReaderPage> {
     );
   }
 
-  /// 隔空翻页: the camera runs while a book is open with it switched on.
+  /// 视线翻页（实验）: TrueDepth gaze runs while a book is open with it on.
   late final void Function() _unlistenGesture;
   var _gestureOn = false;
 
   void _syncGesture() {
-    final actions = widget.settings.gestureActions;
-    final want =
-        GestureTurn.available &&
-        widget.settings.gestureTurn &&
-        actions.isNotEmpty;
+    final want = GestureTurn.available && widget.settings.gestureTurn;
     if (want == _gestureOn) {
       if (want) {
-        unawaited(
-          GestureTurn.instance.watch(widget.settings.gestureLines, actions.keys),
-        );
+        unawaited(GestureTurn.instance.watch(widget.settings.gazeConfig));
       }
       return;
     }
     _gestureOn = want;
     if (want) {
       unawaited(
-        GestureTurn.instance
-            .start(widget.settings.gestureLines, actions.keys)
-            .then((failed) {
+        GestureTurn.instance.start(widget.settings.gazeConfig).then((failed) {
           if (failed != null) _gestureOn = false;
         }),
       );
@@ -308,8 +300,6 @@ class _ReaderPageState extends State<ReaderPage> {
     }
   }
 
-  /// Its page watches every gesture while open; the book goes back to the
-  /// ones switched on after.
   Future<void> _openGestureTurn() async {
     await Navigator.push(
       context,
@@ -320,12 +310,11 @@ class _ReaderPageState extends State<ReaderPage> {
     if (mounted) _syncGesture();
   }
 
-  void _onGesture(String name) {
+  void _onGesture() {
     if (!_gestureOn || !mounted) return;
     // Not while a page is open over the book.
     if (ModalRoute.of(context)?.isCurrent != true) return;
-    final way = widget.settings.gestureActions[name];
-    if (way != null) _page(way);
+    _page(1);
   }
 
   @override
@@ -1529,9 +1518,7 @@ class _ReaderPageState extends State<ReaderPage> {
                     ),
                   ),
                   EasterEggBannerOverlay(theme: t),
-                  if (GestureTurn.available &&
-                      widget.settings.gestureTurn &&
-                      widget.settings.gestureActions.containsKey('gazeBottom'))
+                  if (GestureTurn.available && widget.settings.gestureTurn)
                     Positioned(
                       left: widget.settings.gestureGazeCorner ? null : 28,
                       right: 28,

@@ -2,13 +2,15 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart' hide Text;
+import 'package:flutter/services.dart';
 
 import 'app_localizations.dart';
 import 'gesture_turn.dart';
 import 'theme.dart';
 
-/// 隔空翻页: on or off, which gesture turns which way, and what the camera
-/// sees right now, so the reader can try each gesture before picking.
+/// 视线翻页（实验）: full-screen live gaze dot overlay + bottom-anchored test &
+/// calibration zone so the reader sees live trigger feedback right where they
+/// are looking at the bottom of the screen.
 class GestureTurnPage extends StatefulWidget {
   final ReadingSettings settings;
 
@@ -21,33 +23,26 @@ class GestureTurnPage extends StatefulWidget {
 class _GestureTurnPageState extends State<GestureTurnPage> {
   String? _error;
   var _started = false;
-  Timer? _fade;
-  var _showing = false;
+  var _triggerCount = 0;
+  var _flash = false;
+  Timer? _flashTimer;
 
   @override
   void initState() {
     super.initState();
-    GestureTurn.instance.last.addListener(_onGesture);
-    widget.settings.addListener(_onLines);
+    GestureTurn.instance.last.addListener(_onTrigger);
+    widget.settings.addListener(_onConfigChanged);
     unawaited(_start());
   }
 
-  /// A slider moved: the camera counts by it at once.
-  void _onLines() {
+  void _onConfigChanged() {
     if (_started) {
-      unawaited(
-        GestureTurn.instance.watch(
-          widget.settings.gestureLines,
-          GestureTurn.names.keys,
-        ),
-      );
+      unawaited(GestureTurn.instance.watch(widget.settings.gazeConfig));
     }
   }
 
   Future<void> _start() async {
-    final failed = await GestureTurn.instance.start(
-      widget.settings.gestureLines,
-    );
+    final failed = await GestureTurn.instance.start(widget.settings.gazeConfig);
     if (!mounted) {
       if (failed == null) unawaited(GestureTurn.instance.stop());
       return;
@@ -58,196 +53,355 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
     });
   }
 
-  @override
-  void dispose() {
-    _fade?.cancel();
-    GestureTurn.instance.last.removeListener(_onGesture);
-    widget.settings.removeListener(_onLines);
-    if (_started) unawaited(GestureTurn.instance.stop());
-    super.dispose();
+  void _onTrigger() {
+    if (!mounted) return;
+    HapticFeedback.lightImpact();
+    _flashTimer?.cancel();
+    setState(() {
+      _triggerCount++;
+      _flash = true;
+    });
+    _flashTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _flash = false);
+    });
   }
 
-  /// A gesture shows for two seconds.
-  void _onGesture() {
-    _fade?.cancel();
-    _fade = Timer(const Duration(seconds: 2), () {
-      if (mounted) setState(() => _showing = false);
-    });
-    if (mounted) setState(() => _showing = true);
+  void _calibrateTop(GazeStatus g) {
+    final s = widget.settings;
+    final top = (g.rawY * 1000).round();
+    final bottom = s.gestureGazeBottom <= top + 180
+        ? top + 550
+        : s.gestureGazeBottom;
+    s.setGazeConfig(gazeTop: top, gazeBottom: bottom);
+    HapticFeedback.selectionClick();
+  }
+
+  void _calibrateBottom(GazeStatus g) {
+    final s = widget.settings;
+    final bottom = (g.rawY * 1000).round();
+    final top = bottom <= s.gestureGazeTop + 180
+        ? bottom - 550
+        : s.gestureGazeTop;
+    s.setGazeConfig(gazeTop: top, gazeBottom: bottom);
+    HapticFeedback.selectionClick();
+  }
+
+  void _resetCalibration() {
+    widget.settings.setGazeConfig(
+      gazeTop: ReadingSettings.defaultGazeTop,
+      gazeBottom: ReadingSettings.defaultGazeBottom,
+    );
+  }
+
+  @override
+  void dispose() {
+    _flashTimer?.cancel();
+    GestureTurn.instance.last.removeListener(_onTrigger);
+    widget.settings.removeListener(_onConfigChanged);
+    if (_started) unawaited(GestureTurn.instance.stop());
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final s = widget.settings;
-    final t = s.theme;
-    final last = GestureTurn.instance.last.value;
-    final fresh = _showing && last != null;
-    return Scaffold(
-      backgroundColor: t.background,
-      appBar: AppBar(
-        backgroundColor: t.background,
-        surfaceTintColor: Colors.transparent,
-        iconTheme: IconThemeData(color: t.muted),
-        title: Text('隔空翻页', style: TextStyle(color: t.text, fontSize: 17)),
-      ),
-      body: ListenableBuilder(
-        listenable: s,
-        builder: (context, _) => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+    return ListenableBuilder(
+      listenable: s,
+      builder: (context, _) {
+        final t = s.theme;
+        final accent = Theme.of(context).colorScheme.primary;
+        return Stack(
           children: [
-            Container(
-              height: 120,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: t.surface,
-                border: Border.all(color: t.outline),
-                borderRadius: BorderRadius.circular(14),
+            Scaffold(
+              backgroundColor: t.background,
+              appBar: AppBar(
+                backgroundColor: t.background,
+                surfaceTintColor: Colors.transparent,
+                iconTheme: IconThemeData(color: t.muted),
+                title: Text(
+                  '视线翻页（实验）',
+                  style: TextStyle(color: t.text, fontSize: 17),
+                ),
+                actions: [
+                  if (s.gazeCalibrated)
+                    TextButton(
+                      onPressed: _resetCalibration,
+                      child: const Text('重置校准'),
+                    ),
+                ],
               ),
-              child: _error != null
-                  ? Text(
-                      _error!,
-                      style: const TextStyle(
-                        color: Color(0xFFB3574D),
-                        fontSize: 14,
+              body: Column(
+                children: [
+                  // Top calibration target physically near the top edge.
+                  ValueListenableBuilder<GazeStatus>(
+                    valueListenable: GestureTurn.instance.gaze,
+                    builder: (context, g, _) => Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: t.surface,
+                          border: Border.all(color: t.outline),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.adjust_rounded,
+                              size: 18,
+                              color: accent,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                '抬头盯住此处后点右侧按钮',
+                                style: TextStyle(color: t.muted, fontSize: 12),
+                              ),
+                            ),
+                            FilledButton.tonal(
+                              onPressed: g.tracking
+                                  ? () => _calibrateTop(g)
+                                  : null,
+                              style: FilledButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                              ),
+                              child: const Text(
+                                '校准顶部',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    )
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
+                    ),
+                  ),
+                  // Middle controls.
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                       children: [
-                        Text(
-                          fresh ? GestureTurn.names[last.$1] ?? last.$1 : '—',
-                          style: TextStyle(
-                            color: t.text,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w600,
+                        if (_error != null)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: t.surface,
+                              border: Border.all(
+                                color: const Color(0xFFB3574D)
+                                    .withValues(alpha: 0.45),
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Text(
+                              _error!,
+                              style: const TextStyle(
+                                color: Color(0xFFB3574D),
+                                fontSize: 13,
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 10),
-                        ValueListenableBuilder(
-                          valueListenable: GestureTurn.instance.seen,
-                          builder: (context, seen, _) => Text(
-                            '脸 ${seen.$1 ? '✓' : '—'}   手 ${seen.$2 ? '✓' : '—'}',
-                            style: TextStyle(color: t.muted, fontSize: 12),
+                        Material(
+                          clipBehavior: Clip.antiAlias,
+                          color: t.surface,
+                          shape: RoundedRectangleBorder(
+                            side: BorderSide(color: t.outline),
+                            borderRadius: BorderRadius.circular(14),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        ValueListenableBuilder(
-                          valueListenable: GestureTurn.instance.angles,
-                          builder: (context, a, _) => Text(
-                            '转头 ${a.$1.round()}°   低头 ${a.$2.round()}°',
-                            style: TextStyle(color: t.muted, fontSize: 12),
+                          child: Column(
+                            children: [
+                              SwitchListTile(
+                                title: Text(
+                                  '在阅读时开启',
+                                  style: TextStyle(color: t.text, fontSize: 14),
+                                ),
+                                subtitle: Text(
+                                  '看到页底并停留片刻自动翻到下一页',
+                                  style: TextStyle(
+                                    color: t.muted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                value: s.gestureTurn,
+                                onChanged: s.setGestureTurn,
+                              ),
+                              Divider(height: 1, color: t.outline),
+                              SwitchListTile(
+                                title: Text(
+                                  '仅右下角触发',
+                                  style: TextStyle(color: t.text, fontSize: 14),
+                                ),
+                                subtitle: Text(
+                                  '开启后需看向页底偏右区域才触发',
+                                  style: TextStyle(
+                                    color: t.muted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                value: s.gestureGazeCorner,
+                                onChanged: (v) =>
+                                    s.setGazeConfig(gazeCorner: v),
+                              ),
+                              Divider(height: 1, color: t.outline),
+                              _slider(
+                                t,
+                                '页底触发区',
+                                '底部 ${100 - s.gestureGazeLine}%',
+                                s.gestureGazeLine,
+                                55,
+                                95,
+                                (v) => s.setGazeConfig(gazeLine: v),
+                              ),
+                              Divider(height: 1, color: t.outline),
+                              _slider(
+                                t,
+                                '页底停留时长',
+                                '${(s.gestureGazeHold / 1000).toStringAsFixed(2)} 秒',
+                                s.gestureGazeHold ~/ 50,
+                                5,
+                                30,
+                                (v) => s.setGazeConfig(gazeHold: v * 50),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-            ),
-            const SizedBox(height: 16),
-            _gazeCard(t, s),
-            const SizedBox(height: 16),
-            Material(
-              clipBehavior: Clip.antiAlias,
-              color: t.surface,
-              shape: RoundedRectangleBorder(
-                side: BorderSide(color: t.outline),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Column(
-                children: [
-                  SwitchListTile(
-                    title: Text(
-                      '在阅读时开启',
-                      style: TextStyle(color: t.text, fontSize: 14),
-                    ),
-                    value: s.gestureTurn,
-                    onChanged: s.setGestureTurn,
                   ),
-                  for (final name in GestureTurn.names.keys) ...[
-                    Divider(height: 1, color: t.outline),
-                    _gesture(t, s, name),
-                  ],
+                  // Bottom-pinned real test & result panel: physically sits at
+                  // the bottom of the screen so looking down shows the result
+                  // directly in view.
+                  _bottomTestPanel(t, s, accent),
                 ],
               ),
             ),
-            const SizedBox(height: 16),
-            Material(
-              clipBehavior: Clip.antiAlias,
-              color: t.surface,
-              shape: RoundedRectangleBorder(
-                side: BorderSide(color: t.outline),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Column(
-                children: [
-                  SwitchListTile(
-                    title: Text(
-                      '仅右下角触发',
-                      style: TextStyle(color: t.text, fontSize: 14),
+            // Full-screen live gaze dot + bottom trigger zone overlay.
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ValueListenableBuilder<GazeStatus>(
+                  valueListenable: GestureTurn.instance.gaze,
+                  builder: (context, g, _) => CustomPaint(
+                    painter: _FullScreenGazePainter(
+                      gaze: g,
+                      line: s.gestureGazeLine / 100.0,
+                      cornerOnly: s.gestureGazeCorner,
+                      accent: accent,
+                      muted: t.muted,
+                      flashing: _flash,
                     ),
-                    subtitle: Text(
-                      '开启后需看向页底偏右区域才触发',
-                      style: TextStyle(color: t.muted, fontSize: 12),
-                    ),
-                    value: s.gestureGazeCorner,
-                    onChanged: (v) => s.setGestureLines(gazeCorner: v),
                   ),
-                  Divider(height: 1, color: t.outline),
-                  _slider(
-                    t,
-                    '页底触发区',
-                    '底部 ${100 - s.gestureGazeLine}%',
-                    s.gestureGazeLine,
-                    55,
-                    95,
-                    (v) => s.setGestureLines(gazeLine: v),
-                  ),
-                  Divider(height: 1, color: t.outline),
-                  _slider(
-                    t,
-                    '页底停留时长',
-                    '${(s.gestureGazeHold / 1000).toStringAsFixed(2)} 秒',
-                    s.gestureGazeHold ~/ 50,
-                    6,
-                    30,
-                    (v) => s.setGestureLines(gazeHold: v * 50),
-                  ),
-                  Divider(height: 1, color: t.outline),
-                  _slider(
-                    t,
-                    '转头角度',
-                    '${s.gestureTurnAngle}°',
-                    s.gestureTurnAngle,
-                    8,
-                    40,
-                    (v) => s.setGestureLines(turn: v),
-                  ),
-                  Divider(height: 1, color: t.outline),
-                  _slider(
-                    t,
-                    '点头角度',
-                    '${s.gestureNodAngle}°',
-                    s.gestureNodAngle,
-                    5,
-                    30,
-                    (v) => s.setGestureLines(nod: v),
-                  ),
-                  Divider(height: 1, color: t.outline),
-                  _slider(
-                    t,
-                    '闭眼时长',
-                    '${(s.gestureEyeHold / 1000).toStringAsFixed(2)} 秒',
-                    s.gestureEyeHold ~/ 50,
-                    4,
-                    30,
-                    (v) => s.setGestureLines(hold: v * 50),
-                  ),
-                ],
+                ),
               ),
             ),
           ],
-        ),
-      ),
+        );
+      },
     );
   }
+
+  Widget _bottomTestPanel(
+    ReadingTheme t,
+    ReadingSettings s,
+    Color accent,
+  ) => SafeArea(
+    top: false,
+    child: ValueListenableBuilder<GazeStatus>(
+      valueListenable: GestureTurn.instance.gaze,
+      builder: (context, g, _) {
+        final pctX = (g.x * 100).round().clamp(0, 100);
+        final pctY = (g.y * 100).round().clamp(0, 100);
+        final String headline;
+        if (_flash) {
+          headline = '已触发翻页（第 $_triggerCount 次）';
+        } else if (!_started) {
+          headline = '正在启动面容追踪…';
+        } else if (!g.face) {
+          headline = '请正对屏幕以追踪视线';
+        } else if (!g.armed) {
+          headline = '已触发 · 抬眼看上方重新就绪';
+        } else if (g.progress > 0.04) {
+          headline = '命中页底 · 正在充能翻页…';
+        } else {
+          headline = '盯住这里测试页底翻页';
+        }
+
+        return Container(
+          margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          decoration: BoxDecoration(
+            color: _flash
+                ? accent.withValues(alpha: 0.16)
+                : t.surface.withValues(alpha: 0.94),
+            border: Border.all(
+              color: _flash ? accent : accent.withValues(alpha: 0.45),
+              width: _flash ? 1.8 : 1.2,
+            ),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          headline,
+                          style: TextStyle(
+                            color: _flash ? accent : t.text,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          g.tracking
+                              ? '落点 Y $pctY% · X $pctX%  ·  触发 $_triggerCount 次'
+                              : '先点顶部「校准顶部」，再看这里点「校准底部」',
+                          style: TextStyle(color: t.muted, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.tonal(
+                    onPressed: g.tracking ? () => _calibrateBottom(g) : null,
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                    ),
+                    child: const Text('校准底部', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  minHeight: 6,
+                  value: _flash ? 1.0 : g.progress.clamp(0.0, 1.0),
+                  backgroundColor: t.muted.withValues(alpha: 0.15),
+                  valueColor: AlwaysStoppedAnimation(accent),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
 
   Widget _slider(
     ReadingTheme t,
@@ -280,245 +434,97 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
       ],
     ),
   );
-
-  Widget _gazeCard(ReadingTheme t, ReadingSettings s) => Container(
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: t.surface,
-      border: Border.all(color: t.outline),
-      borderRadius: BorderRadius.circular(14),
-    ),
-    child: ValueListenableBuilder<GazeStatus>(
-      valueListenable: GestureTurn.instance.gaze,
-      builder: (context, g, _) {
-        final pctX = (g.x * 100).round();
-        final pctY = (g.y * 100).round();
-        final offsetLabel = s.gestureGazeOffset == 0
-            ? '未偏移'
-            : '${s.gestureGazeOffset > 0 ? '+' : ''}${s.gestureGazeOffset}%';
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            SizedBox(
-              width: 78,
-              height: 146,
-              child: CustomPaint(
-                painter: _GazeRadarPainter(
-                  gaze: g,
-                  line: s.gestureGazeLine / 100.0,
-                  cornerOnly: s.gestureGazeCorner,
-                  theme: t,
-                  accent: Theme.of(context).colorScheme.primary,
-                ),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '视线页底测试（实验）',
-                    style: TextStyle(
-                      color: t.text,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    !_started
-                        ? '正在启动前置相机…'
-                        : !g.depthSupported
-                            ? '当前设备不支持面容 ID 深度追踪'
-                            : g.tracking
-                                ? '视线 X $pctX% · Y $pctY%（校准 $offsetLabel）'
-                                : '请正对屏幕以追踪视线',
-                    style: TextStyle(color: t.muted, fontSize: 12),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    g.armed
-                        ? '先看屏幕上方，再看到页底停留即可触发翻页。'
-                        : '已触发，请将视线抬回屏幕上方重新就绪。',
-                    style: TextStyle(color: t.muted, fontSize: 12, height: 1.4),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      FilledButton.tonal(
-                        onPressed: g.depthSupported && g.tracking
-                            ? () {
-                                final offset = ((0.88 - g.rawY) * 100)
-                                    .round()
-                                    .clamp(-35, 35);
-                                s.setGestureLines(gazeOffset: offset);
-                                ScaffoldMessenger.of(context)
-                                  ..hideCurrentSnackBar()
-                                  ..showSnackBar(
-                                    const SnackBar(content: Text('已校准页底视线')),
-                                  );
-                              }
-                            : null,
-                        style: FilledButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                        ),
-                        child: const Text('盯住底部校准', style: TextStyle(fontSize: 12)),
-                      ),
-                      if (s.gestureGazeOffset != 0)
-                        TextButton(
-                          onPressed: () => s.setGestureLines(gazeOffset: 0),
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          child: const Text('重置', style: TextStyle(fontSize: 12)),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-    ),
-  );
-
-  /// One gesture: on or off, and when on, which way it turns.
-  Widget _gesture(ReadingTheme t, ReadingSettings s, String name) {
-    final way = s.gestureActions[name];
-    Widget choice(String label, int value) => ChoiceChip(
-      label: Text(label, style: const TextStyle(fontSize: 12)),
-      visualDensity: VisualDensity.compact,
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      selected: way == value,
-      onSelected: (_) => s.setGestureAction(name, value),
-    );
-    return ListTile(
-      title: Text(
-        GestureTurn.names[name]!,
-        style: TextStyle(color: t.text, fontSize: 14),
-      ),
-      subtitle: way == null
-          ? null
-          : Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Wrap(
-                spacing: 8,
-                children: [choice('下一页', 1), choice('上一页', -1)],
-              ),
-            ),
-      trailing: Switch(
-        value: way != null,
-        onChanged: (on) => s.setGestureAction(name, on ? 1 : 0),
-      ),
-    );
-  }
 }
 
-class _GazeRadarPainter extends CustomPainter {
+class _FullScreenGazePainter extends CustomPainter {
   final GazeStatus gaze;
   final double line;
   final bool cornerOnly;
-  final ReadingTheme theme;
   final Color accent;
+  final Color muted;
+  final bool flashing;
 
-  const _GazeRadarPainter({
+  const _FullScreenGazePainter({
     required this.gaze,
     required this.line,
     required this.cornerOnly,
-    required this.theme,
     required this.accent,
+    required this.muted,
+    required this.flashing,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      const Radius.circular(12),
-    );
-    canvas.save();
-    canvas.clipRRect(rrect);
-
-    // Phone screen background.
-    canvas.drawRect(Offset.zero & size, Paint()..color = theme.background);
-
-    // Trigger zone at bottom (or bottom-right).
+    // Subtle shaded bottom trigger area matching the real screen threshold.
     final topY = (line * size.height).clamp(0.0, size.height);
     final leftX = cornerOnly ? size.width * 0.52 : 0.0;
     final zoneRect = Rect.fromLTRB(leftX, topY, size.width, size.height);
     canvas.drawRect(
       zoneRect,
-      Paint()..color = accent.withValues(alpha: gaze.armed ? 0.18 : 0.07),
+      Paint()
+        ..color = accent.withValues(
+          alpha: flashing ? 0.14 : (gaze.armed ? 0.07 : 0.03),
+        ),
     );
-
-    // Trigger threshold line.
     canvas.drawLine(
       Offset(leftX, topY),
       Offset(size.width, topY),
       Paint()
-        ..color = accent.withValues(alpha: 0.65)
-        ..strokeWidth = 1.2,
+        ..color = accent.withValues(alpha: 0.55)
+        ..strokeWidth = 1.4,
     );
     if (cornerOnly) {
       canvas.drawLine(
         Offset(leftX, topY),
         Offset(leftX, size.height),
         Paint()
-          ..color = accent.withValues(alpha: 0.65)
-          ..strokeWidth = 1.2,
+          ..color = accent.withValues(alpha: 0.55)
+          ..strokeWidth = 1.4,
       );
     }
 
-    // Live gaze dot + dwell progress ring.
-    if (gaze.tracking) {
-      final dx = gaze.x.clamp(0.04, 0.96) * size.width;
-      final dy = gaze.y.clamp(0.03, 0.97) * size.height;
-      final center = Offset(dx, dy);
-      if (gaze.progress > 0.02) {
-        canvas.drawArc(
-          Rect.fromCircle(center: center, radius: 11),
-          -math.pi / 2,
-          2 * math.pi * gaze.progress.clamp(0.0, 1.0),
-          false,
-          Paint()
-            ..color = accent
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.4
-            ..strokeCap = StrokeCap.round,
-        );
-      }
-      canvas.drawCircle(
-        center,
-        4.5,
-        Paint()..color = gaze.armed ? accent : theme.muted,
+    if (!gaze.tracking) return;
+
+    final dx = gaze.x.clamp(0.02, 0.98) * size.width;
+    final dy = gaze.y.clamp(0.02, 0.98) * size.height;
+    final center = Offset(dx, dy);
+    final dotColor = gaze.armed ? accent : muted;
+
+    // Soft halo so the dot is easy to spot in peripheral vision.
+    canvas.drawCircle(
+      center,
+      18,
+      Paint()..color = dotColor.withValues(alpha: 0.16),
+    );
+
+    if (gaze.progress > 0.02) {
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: 18),
+        -math.pi / 2,
+        2 * math.pi * gaze.progress.clamp(0.0, 1.0),
+        false,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.2
+          ..strokeCap = StrokeCap.round,
       );
     }
 
-    canvas.restore();
-
-    // Phone outline border.
-    canvas.drawRRect(
-      rrect,
-      Paint()
-        ..color = theme.outline
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2,
+    canvas.drawCircle(center, 7, Paint()..color = dotColor);
+    canvas.drawCircle(
+      center,
+      2.5,
+      Paint()..color = Colors.white.withValues(alpha: 0.9),
     );
   }
 
   @override
-  bool shouldRepaint(_GazeRadarPainter oldDelegate) =>
+  bool shouldRepaint(_FullScreenGazePainter oldDelegate) =>
       oldDelegate.gaze != gaze ||
       oldDelegate.line != line ||
       oldDelegate.cornerOnly != cornerOnly ||
       oldDelegate.accent != accent ||
-      oldDelegate.theme != theme;
+      oldDelegate.muted != muted ||
+      oldDelegate.flashing != flashing;
 }

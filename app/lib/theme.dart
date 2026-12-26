@@ -230,27 +230,21 @@ class ReadingSettings extends ChangeNotifier {
   /// opens straight into the text; the page is still in the reader's drawer.
   bool openBookToDetail = true;
 
-  /// 隔空翻页 (iPhone): off until the reader turns it on. The gestures
-  /// switched on, each with the way it turns: 1 forward, -1 back (names from
-  /// GestureTurn.names). One not here is not even looked for.
-  bool gestureTurn = false;
-  Map<String, int> gestureActions = {'turnRight': 1, 'turnLeft': -1};
-
-  /// How far the head turns or drops (degrees) and how long an eye stays
-  /// shut (milliseconds) before it counts.
-  int gestureTurnAngle = 20;
-  int gestureNodAngle = 12;
-  int gestureEyeHold = 450;
-
-  /// Experimental eye-gaze bottom page turn settings (Face ID iPhone only).
+  /// 视线翻页（实验，Face ID iPhone）: auto-turn to the next page when the
+  /// reader's gaze reaches and holds at the bottom of the screen.
   /// `gestureGazeLine`: vertical threshold in % of screen height (55..95).
-  /// `gestureGazeHold`: dwell time in ms (300..1500).
-  /// `gestureGazeOffset`: vertical calibration offset in % (-35..35).
+  /// `gestureGazeHold`: dwell time in ms (250..1500).
+  /// `gestureGazeTop` / `gestureGazeBottom`: calibrated rawY * 1000 bounds.
   /// `gestureGazeCorner`: when true, require bottom-right zone (x >= 52%).
-  int gestureGazeLine = 78;
-  int gestureGazeHold = 600;
-  int gestureGazeOffset = 0;
+  bool gestureTurn = false;
+  int gestureGazeLine = 80;
+  int gestureGazeHold = 550;
+  int gestureGazeTop = 50;
+  int gestureGazeBottom = 720;
   bool gestureGazeCorner = false;
+
+  static const int defaultGazeTop = 50;
+  static const int defaultGazeBottom = 720;
 
   /// The light theme the night switch goes back to.
   int dayThemeIndex = defaultThemeIndex;
@@ -366,22 +360,12 @@ class ReadingSettings extends ChangeNotifier {
     s.shelfCoverMode = p.getBool('shelfCoverMode') ?? false;
     s.openBookToDetail = p.getBool('openBookToDetail') ?? s.openBookToDetail;
     s.gestureTurn = p.getBool('gestureTurn') ?? s.gestureTurn;
-    final actions = p.getString('gestureActions');
-    if (actions != null) {
-      s.gestureActions = {
-        for (final pair in actions.split(',').where((e) => e.contains(':')))
-          pair.split(':')[0]: int.tryParse(pair.split(':')[1]) ?? 1,
-      };
-    }
-    s.gestureTurnAngle = p.getInt('gestureTurnAngle') ?? s.gestureTurnAngle;
-    s.gestureNodAngle = p.getInt('gestureNodAngle') ?? s.gestureNodAngle;
-    s.gestureEyeHold = p.getInt('gestureEyeHold') ?? s.gestureEyeHold;
     s.gestureGazeLine =
         (p.getInt('gestureGazeLine') ?? s.gestureGazeLine).clamp(55, 95);
     s.gestureGazeHold =
-        (p.getInt('gestureGazeHold') ?? s.gestureGazeHold).clamp(300, 1500);
-    s.gestureGazeOffset =
-        (p.getInt('gestureGazeOffset') ?? s.gestureGazeOffset).clamp(-35, 35);
+        (p.getInt('gestureGazeHold') ?? s.gestureGazeHold).clamp(250, 1500);
+    s.gestureGazeTop = p.getInt('gestureGazeTop') ?? s.gestureGazeTop;
+    s.gestureGazeBottom = p.getInt('gestureGazeBottom') ?? s.gestureGazeBottom;
     s.gestureGazeCorner =
         p.getBool('gestureGazeCorner') ?? s.gestureGazeCorner;
     s.dayThemeIndex = (p.getInt('dayThemeIndex') ?? s.dayThemeIndex).clamp(
@@ -502,38 +486,28 @@ class ReadingSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setGestureLines({
-    int? turn,
-    int? nod,
-    int? hold,
+  void setGazeConfig({
     int? gazeLine,
     int? gazeHold,
-    int? gazeOffset,
+    int? gazeTop,
+    int? gazeBottom,
     bool? gazeCorner,
   }) {
-    if (turn != null) {
-      gestureTurnAngle = turn;
-      _prefs?.setInt('gestureTurnAngle', turn);
-    }
-    if (nod != null) {
-      gestureNodAngle = nod;
-      _prefs?.setInt('gestureNodAngle', nod);
-    }
-    if (hold != null) {
-      gestureEyeHold = hold;
-      _prefs?.setInt('gestureEyeHold', hold);
-    }
     if (gazeLine != null) {
       gestureGazeLine = gazeLine.clamp(55, 95);
       _prefs?.setInt('gestureGazeLine', gestureGazeLine);
     }
     if (gazeHold != null) {
-      gestureGazeHold = gazeHold.clamp(300, 1500);
+      gestureGazeHold = gazeHold.clamp(250, 1500);
       _prefs?.setInt('gestureGazeHold', gestureGazeHold);
     }
-    if (gazeOffset != null) {
-      gestureGazeOffset = gazeOffset.clamp(-35, 35);
-      _prefs?.setInt('gestureGazeOffset', gestureGazeOffset);
+    if (gazeTop != null) {
+      gestureGazeTop = gazeTop.clamp(-1500, 2500);
+      _prefs?.setInt('gestureGazeTop', gestureGazeTop);
+    }
+    if (gazeBottom != null) {
+      gestureGazeBottom = gazeBottom.clamp(-1500, 2500);
+      _prefs?.setInt('gestureGazeBottom', gestureGazeBottom);
     }
     if (gazeCorner != null) {
       gestureGazeCorner = gazeCorner;
@@ -542,31 +516,18 @@ class ReadingSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// What the camera is told to count, as [GestureTurn] sends it.
-  Map<String, int> get gestureLines => {
-    'turn': gestureTurnAngle,
-    'nod': gestureNodAngle,
-    'hold': gestureEyeHold,
+  bool get gazeCalibrated =>
+      gestureGazeTop != defaultGazeTop ||
+      gestureGazeBottom != defaultGazeBottom;
+
+  /// Settings pushed to native ARKit eye-gaze tracker.
+  Map<String, int> get gazeConfig => {
     'gazeLine': gestureGazeLine,
     'gazeHold': gestureGazeHold,
-    'gazeOffset': gestureGazeOffset,
+    'gazeTop': gestureGazeTop,
+    'gazeBottom': gestureGazeBottom,
     'gazeCorner': gestureGazeCorner ? 1 : 0,
   };
-
-  /// Switch a gesture on to turn [way] (1 forward, -1 back), or off with 0.
-  void setGestureAction(String name, int way) {
-    gestureActions = {...gestureActions};
-    if (way == 0) {
-      gestureActions.remove(name);
-    } else {
-      gestureActions[name] = way;
-    }
-    _prefs?.setString(
-      'gestureActions',
-      [for (final e in gestureActions.entries) '${e.key}:${e.value}'].join(','),
-    );
-    notifyListeners();
-  }
 
   /// One tap to 夜读 from whatever light theme is on, and back to it from
   /// any dark one.

@@ -132,8 +132,8 @@ class ReadingAssistantDrawer extends StatelessWidget {
                   if (onGestureTurn case final open?)
                     _entry(
                       t,
-                      icon: Icons.waving_hand_outlined,
-                      title: '隔空翻页',
+                      icon: Icons.visibility_outlined,
+                      title: '视线翻页',
                       onTap: () => _run(context, open),
                     ),
                 ],

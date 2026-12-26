@@ -4,7 +4,6 @@ import BackgroundTasks
 import Flutter
 import MediaPlayer
 import UIKit
-import Vision
 import os
 
 @main
@@ -848,22 +847,14 @@ final class NowPlaying: NSObject {
   }
 }
 
-/// 隔空翻页: the front camera, small and slow, read by the system's own face
-/// and hand recognition (Vision), so there is nothing to download. What it
-/// sees is said to Dart by name; Dart decides which names turn the page.
-///
-/// Names: turnLeft / turnRight (head), nod, winkLeft / winkRight, blink (both
-/// eyes held shut), swipeLeft / swipeRight (a hand across the camera). Left
-/// and right are as on screen, the picture mirrored like a mirror.
-final class GestureWatch: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate,
-  ARSessionDelegate
-{
+/// 视线翻页（实验）: TrueDepth infrared eye-gaze tracking via ARKit.
+/// Projects the user's binocular gaze ray onto the portrait screen plane and
+/// fuses it with eyeLookDown/Up blendShapes, then fires `gazeBottom` when the
+/// reader looks at the bottom of the page after reading above it.
+final class GestureWatch: NSObject, ARSessionDelegate {
   static let shared = GestureWatch()
   var channel: FlutterMethodChannel?
 
-  private let session = AVCaptureSession()
-  /// Phones with Face ID see the face by infrared, so in the dark too; the
-  /// hand is still looked for in the colour picture.
   private let depth = ARFaceTrackingConfiguration.isSupported
   private lazy var arSession: ARSession = {
     let s = ARSession()
@@ -872,55 +863,31 @@ final class GestureWatch: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
     return s
   }()
   private var arRunning = false
-  /// Where the head rests, relative to the phone.
-  private var rest: simd_quatf?
   private let queue = DispatchQueue(label: "novel.gesture")
-  private var configured = false
-  /// Last asked for, on `queue`: a stop that overtakes a start still wins.
   private var wanted = false
-  /// The gestures looked for, on `queue`. Nothing else is fired, and with no
-  /// wave among them the hand is not looked for at all.
-  private var enabled: Set<String> = []
-  /// The reader's own lines, on `queue`: how far the head turns or drops
-  /// (radians) and how long an eye stays shut (seconds) to count.
-  private var turnLine = 0.35
-  private var nodLine = 0.21
-  private var eyeHold = 0.45
-  /// Experimental eye-gaze bottom page turn (Face ID / ARKit only).
-  private var gazeLine = 0.78
-  private var gazeHold = 0.60
-  private var gazeOffset = 0.0
+
+  // User-tunable gaze parameters (on `queue`).
+  private var gazeLine = 0.80
+  private var gazeHold = 0.55
+  private var gazeTop = 0.05
+  private var gazeBottom = 0.72
   private var gazeCorner = false
   /// Physical portrait screen dimensions in meters (read on main thread at start).
   private var screenMeters: (w: Float, h: Float) = (0.068, 0.145)
-  /// What was measured last, said with the status so the lines can be set.
-  private var lastTurn = 0.0
-  private var lastNod = 0.0
+
+  // Tracking state (on `queue`).
   private var lastFrame = Date.distantPast
   private var lastFire = Date.distantPast
   private var lastStatus = Date.distantPast
-
-  // Head: an event when it goes past the line, again only after it is back.
-  private var headArmed = true
-  private var pitchBase: Double?
-  // Eyes: how open each is when open, and since when it has been shut.
-  private var openLeft: Double = 0
-  private var openRight: Double = 0
-  private var shutLeft: Date?
-  private var shutRight: Date?
-  private var shutBoth: Date?
-  private var eyesArmed = true
-  // Gaze ray onto the portrait screen plane (0..1 normalized, top-left origin).
   private var gazeSmoothedX: Double?
   private var gazeSmoothedY: Double?
-  private var gazeRawY: Double = 0.5
+  private var gazeNormX: Double = 0.5
+  private var gazeNormY: Double = 0.5
   private var gazeProgress: Double = 0.0
   private var gazeArmed = true
   private var gazeEnteredAt: Date?
   private var gazeLostAt: Date?
   private var gazeCooldownUntil = Date.distantPast
-  // Hand: where it has been over the last moment.
-  private var wrists: [(Date, CGFloat)] = []
 
   func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
     switch call.method {
@@ -929,8 +896,11 @@ final class GestureWatch: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
         result(FlutterError(code: "ios", message: "需要 iOS 15 或以上", details: nil))
         return
       }
-      let gestures = GestureWatch.gestures(call)
-      let lines = GestureWatch.lines(call)
+      guard depth else {
+        result(FlutterError(code: "depth", message: "需要支持面容 ID 的 iPhone", details: nil))
+        return
+      }
+      let cfg = GestureWatch.parseConfig(call)
       let bounds = UIScreen.main.bounds
       let minPt = Float(min(bounds.width, bounds.height))
       let maxPt = Float(max(bounds.width, bounds.height))
@@ -940,9 +910,8 @@ final class GestureWatch: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
       )
       queue.async {
         self.wanted = true
-        self.enabled = gestures
         self.screenMeters = meters
-        self.setLines(lines)
+        self.applyConfig(cfg)
       }
       AVCaptureDevice.requestAccess(for: .video) { granted in
         guard granted else {
@@ -959,17 +928,14 @@ final class GestureWatch: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
         }
       }
     case "watch":
-      let gestures = GestureWatch.gestures(call)
-      let lines = GestureWatch.lines(call)
+      let cfg = GestureWatch.parseConfig(call)
       queue.async {
-        self.enabled = gestures
-        self.setLines(lines)
+        self.applyConfig(cfg)
       }
       result(nil)
     case "stop":
       queue.async {
         self.wanted = false
-        if self.session.isRunning { self.session.stopRunning() }
         if self.arRunning {
           self.arSession.pause()
           self.arRunning = false
@@ -981,164 +947,82 @@ final class GestureWatch: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
     }
   }
 
-  private static func gestures(_ call: FlutterMethodCall) -> Set<String> {
-    Set((call.arguments as? [String: Any])?["gestures"] as? [String] ?? [])
-  }
-
-  private struct Lines {
-    let turn: Double?
-    let nod: Double?
-    let hold: Double?
+  private struct Config {
     let gazeLine: Double?
     let gazeHold: Double?
-    let gazeOffset: Double?
+    let gazeTop: Double?
+    let gazeBottom: Double?
     let gazeCorner: Bool?
   }
 
-  /// Degrees for the head, milliseconds for the eyes, percent/ms for gaze.
-  private static func lines(_ call: FlutterMethodCall) -> Lines {
+  private static func parseConfig(_ call: FlutterMethodCall) -> Config {
     let a = call.arguments as? [String: Any]
     func n(_ k: String) -> Double? { (a?[k] as? NSNumber)?.doubleValue }
-    return Lines(
-      turn: n("turn"),
-      nod: n("nod"),
-      hold: n("hold"),
+    return Config(
       gazeLine: n("gazeLine"),
       gazeHold: n("gazeHold"),
-      gazeOffset: n("gazeOffset"),
+      gazeTop: n("gazeTop"),
+      gazeBottom: n("gazeBottom"),
       gazeCorner: n("gazeCorner").map { $0 != 0 }
     )
   }
 
-  private func setLines(_ l: Lines) {
-    if let t = l.turn { turnLine = t * .pi / 180 }
-    if let n = l.nod { nodLine = n * .pi / 180 }
-    if let h = l.hold { eyeHold = h / 1000 }
-    if let gl = l.gazeLine { gazeLine = min(0.95, max(0.50, gl / 100.0)) }
-    if let gh = l.gazeHold { gazeHold = min(2.0, max(0.20, gh / 1000.0)) }
-    if let go = l.gazeOffset { gazeOffset = min(0.40, max(-0.40, go / 100.0)) }
-    if let gc = l.gazeCorner { gazeCorner = gc }
+  private func applyConfig(_ c: Config) {
+    if let gl = c.gazeLine { gazeLine = min(0.95, max(0.55, gl / 100.0)) }
+    if let gh = c.gazeHold { gazeHold = min(2.0, max(0.20, gh / 1000.0)) }
+    if let gt = c.gazeTop { gazeTop = gt / 1000.0 }
+    if let gb = c.gazeBottom { gazeBottom = gb / 1000.0 }
+    if let gc = c.gazeCorner { gazeCorner = gc }
   }
 
   private func begin() -> String? {
     guard wanted else { return nil }
-    if depth {
-      resetState()
-      if !arRunning {
-        let config = ARFaceTrackingConfiguration()
-        config.maximumNumberOfTrackedFaces = 1
-        config.isLightEstimationEnabled = false
-        // The slowest picture offered is plenty, and cheapest.
-        if let slow = ARFaceTrackingConfiguration.supportedVideoFormats.min(by: {
-          $0.framesPerSecond < $1.framesPerSecond
-        }) {
-          config.videoFormat = slow
-        }
-        arSession.run(config, options: [.resetTracking])
-        arRunning = true
-      }
-      return nil
-    }
-    if !configured {
-      guard
-        let device = AVCaptureDevice.default(
-          .builtInWideAngleCamera, for: .video, position: .front),
-        let input = try? AVCaptureDeviceInput(device: device)
-      else { return "没有前置相机" }
-      session.beginConfiguration()
-      session.sessionPreset = .vga640x480
-      guard session.canAddInput(input) else {
-        session.commitConfiguration()
-        return "相机打不开"
-      }
-      session.addInput(input)
-      let output = AVCaptureVideoDataOutput()
-      output.alwaysDiscardsLateVideoFrames = true
-      output.videoSettings = [
-        kCVPixelBufferPixelFormatTypeKey as String:
-          kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-      ]
-      output.setSampleBufferDelegate(self, queue: queue)
-      guard session.canAddOutput(output) else {
-        session.commitConfiguration()
-        return "相机打不开"
-      }
-      session.addOutput(output)
-      session.commitConfiguration()
-      // Fifteen frames a second is plenty for a head turn, and cheap.
-      if (try? device.lockForConfiguration()) != nil {
-        let fifteen = CMTime(value: 1, timescale: 15)
-        if device.activeFormat.videoSupportedFrameRateRanges.contains(where: {
-          $0.minFrameDuration <= fifteen && fifteen <= $0.maxFrameDuration
-        }) {
-          device.activeVideoMinFrameDuration = fifteen
-          device.activeVideoMaxFrameDuration = fifteen
-        }
-        device.unlockForConfiguration()
-      }
-      configured = true
-    }
     resetState()
-    if !session.isRunning { session.startRunning() }
+    if !arRunning {
+      let config = ARFaceTrackingConfiguration()
+      config.maximumNumberOfTrackedFaces = 1
+      config.isLightEstimationEnabled = false
+      if let slow = ARFaceTrackingConfiguration.supportedVideoFormats.min(by: {
+        $0.framesPerSecond < $1.framesPerSecond
+      }) {
+        config.videoFormat = slow
+      }
+      arSession.run(config, options: [.resetTracking])
+      arRunning = true
+    }
     return nil
   }
 
   private func resetState() {
-    headArmed = true
-    pitchBase = nil
-    rest = nil
-    openLeft = 0
-    openRight = 0
-    shutLeft = nil
-    shutRight = nil
-    shutBoth = nil
-    eyesArmed = true
     gazeSmoothedX = nil
     gazeSmoothedY = nil
-    gazeRawY = 0.5
+    gazeNormX = 0.5
+    gazeNormY = 0.5
     gazeProgress = 0.0
     gazeArmed = true
     gazeEnteredAt = nil
     gazeLostAt = nil
     gazeCooldownUntil = .distantPast
-    wrists = []
   }
 
   func session(_ session: ARSession, didUpdate frame: ARFrame) {
     guard #available(iOS 15.0, *), arRunning else { return }
     let now = Date()
-    let minStep = enabled.contains("gazeBottom") ? 0.065 : 0.1
-    if now.timeIntervalSince(lastFrame) < minStep { return }
+    if now.timeIntervalSince(lastFrame) < 0.06 { return }
     lastFrame = now
     var seenFace = false
     if let face = frame.anchors.compactMap({ $0 as? ARFaceAnchor }).first, face.isTracked {
       seenFace = true
-      read(
+      readGaze(
         face: face,
-        camera: frame.camera.transform,
         viewMatrix: frame.camera.viewMatrix(for: .portrait),
         at: now)
     } else {
-      rest = nil
       gazeProgress = 0
       gazeEnteredAt = nil
       gazeLostAt = nil
     }
-    var seenHand = false
-    if enabled.contains("swipeLeft") || enabled.contains("swipeRight") {
-      let handRequest = VNDetectHumanHandPoseRequest()
-      handRequest.maximumHandCount = 1
-      let handler = VNImageRequestHandler(
-        cvPixelBuffer: frame.capturedImage, orientation: .leftMirrored)
-      try? handler.perform([handRequest])
-      // A frame missed in the blur of a wave does not end it; the moment
-      // it is measured over does.
-      if let hand = handRequest.results?.first {
-        seenHand = true
-        read(hand: hand, at: now)
-      }
-    }
-    status(face: seenFace, hand: seenHand, at: now)
+    status(face: seenFace, at: now)
   }
 
   func session(_ session: ARSession, didFailWithError error: Error) {
@@ -1146,125 +1030,90 @@ final class GestureWatch: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
   }
 
   func sessionWasInterrupted(_ session: ARSession) {
-    rest = nil
+    gazeProgress = 0
+    gazeEnteredAt = nil
+    gazeLostAt = nil
   }
 
-  /// The infrared face: how far the head has turned from where it rests,
-  /// how shut each eye is, and where the gaze ray hits the portrait screen.
-  private func read(
-    face: ARFaceAnchor, camera: simd_float4x4, viewMatrix: simd_float4x4, at now: Date
-  ) {
-    let toPhone = simd_mul(simd_inverse(camera), face.transform)
-    let turn = simd_quatf(
-      simd_float3x3(
-        simd_make_float3(toPhone.columns.0),
-        simd_make_float3(toPhone.columns.1),
-        simd_make_float3(toPhone.columns.2)))
-    let base = rest ?? turn
-    // Where the face points, seen from how it rests: +x is the face's own
-    // left, +y up, +z towards the phone.
-    let ahead = simd_act(simd_mul(base.inverse, turn), SIMD3<Float>(0, 0, 1))
-    let yaw = Double(atan2(ahead.x, ahead.z))
-    let pitch = Double(atan2(ahead.y, ahead.z))
-    lastTurn = abs(yaw)
-    lastNod = max(0, -pitch)
-    if headArmed {
-      if yaw > turnLine {
-        headArmed = false
-        fire("turnLeft", at: now)
-      } else if yaw < -turnLine {
-        headArmed = false
-        fire("turnRight", at: now)
-      } else if pitch < -nodLine {
-        headArmed = false
-        fire("nod", at: now)
-      }
-    } else if abs(yaw) < turnLine * 0.4 && abs(pitch) < nodLine * 0.4 {
-      headArmed = true
-    }
-    // The resting place follows, slowly, only a head that is quite still,
-    // so a slow nod is not followed down.
-    if rest == nil {
-      rest = turn
-    } else if headArmed && abs(yaw) < turnLine * 0.25 && abs(pitch) < nodLine * 0.25 {
-      rest = simd_slerp(base, turn, 0.03)
+  private func readGaze(face: ARFaceAnchor, viewMatrix: simd_float4x4, at now: Date) {
+    // Only pause during genuine full blinks; looking down naturally drops upper
+    // eyelids to 0.45–0.65, so threshold must stay high (0.80 on both eyes).
+    let leftBlink = face.blendShapes[.eyeBlinkLeft]?.doubleValue ?? 0
+    let rightBlink = face.blendShapes[.eyeBlinkRight]?.doubleValue ?? 0
+    if leftBlink > 0.80 && rightBlink > 0.80 {
+      return
     }
 
-    // Eyes are read unless the head is turned well away. Waiting for it to
-    // be back where it rests kept them unread with a nod line of a few
-    // degrees, the head never quite that still.
-    guard abs(yaw) < turnLine * 0.6 else {
-      gazeEnteredAt = nil
-      gazeLostAt = nil
-      gazeProgress = 0
-      return
-    }
-    let left = face.blendShapes[.eyeBlinkLeft]?.doubleValue ?? 0
-    let right = face.blendShapes[.eyeBlinkRight]?.doubleValue ?? 0
-    eyes(left: left, right: right, at: now)
-    readGaze(face: face, viewMatrix: viewMatrix, leftBlink: left, rightBlink: right, at: now)
-  }
-
-  /// Intersect both eye rays with the portrait screen plane (z = 0 in camera
-  /// view space) and fire `gazeBottom` when the reader holds their gaze at the
-  /// bottom of the page after having looked above it.
-  private func readGaze(
-    face: ARFaceAnchor, viewMatrix: simd_float4x4,
-    leftBlink: Double, rightBlink: Double, at now: Date
-  ) {
-    guard enabled.contains("gazeBottom") else {
-      gazeProgress = 0
-      gazeEnteredAt = nil
-      gazeLostAt = nil
-      return
-    }
-    // Normal blinks pull ARKit's gaze pitch sharply down: freeze position while
-    // blinking so blinks never cause false triggers.
-    if leftBlink > 0.45 || rightBlink > 0.45 {
-      return
-    }
     let camFromFace = simd_mul(viewMatrix, face.transform)
-    func hit(_ eye: simd_float4x4) -> SIMD2<Float>? {
-      let m = simd_mul(camFromFace, eye)
-      let o = SIMD3<Float>(m.columns.3.x, m.columns.3.y, m.columns.3.z)
-      let d = simd_normalize(SIMD3<Float>(m.columns.2.x, m.columns.2.y, m.columns.2.z))
-      guard d.z > 0.15 else { return nil }
-      let t = -o.z / d.z
-      guard t > 0.05 && t < 1.5 else { return nil }
-      return SIMD2<Float>(o.x + t * d.x, o.y + t * d.y)
-    }
-    let avg: SIMD2<Float>
-    switch (hit(face.leftEyeTransform), hit(face.rightEyeTransform)) {
-    case let (l?, r?): avg = (l + r) * 0.5
-    case let (l?, nil): avg = l
-    case let (nil, r?): avg = r
-    case (nil, nil): return
-    }
+    let lEye = SIMD3<Float>(
+      face.leftEyeTransform.columns.3.x,
+      face.leftEyeTransform.columns.3.y,
+      face.leftEyeTransform.columns.3.z)
+    let rEye = SIMD3<Float>(
+      face.rightEyeTransform.columns.3.x,
+      face.rightEyeTransform.columns.3.y,
+      face.rightEyeTransform.columns.3.z)
+    let midEye = (lEye + rEye) * 0.5
+    let originCam4 = simd_mul(camFromFace, SIMD4<Float>(midEye, 1))
+    let targetCam4 = simd_mul(camFromFace, SIMD4<Float>(face.lookAtPoint, 1))
+    let o = SIMD3<Float>(originCam4.x, originCam4.y, originCam4.z)
+    let rawDir = SIMD3<Float>(
+      targetCam4.x - originCam4.x,
+      targetCam4.y - originCam4.y,
+      targetCam4.z - originCam4.z)
+    let dirLen = simd_length(rawDir)
+    guard dirLen > 1e-4 else { return }
+    let d = rawDir / dirLen
+    guard d.z > 0.15 else { return }
+    let t = -o.z / d.z
+    guard t > 0.05 && t < 1.8 else { return }
+
+    let hitX = o.x + t * d.x
+    let hitY = o.y + t * d.y
+
+    // Fuse 3D screen-plane ray with eyeLook blendShapes so downward eye
+    // movement retains strong range even when eyelids partially droop.
+    let lookDown =
+      ((face.blendShapes[.eyeLookDownLeft]?.doubleValue ?? 0)
+        + (face.blendShapes[.eyeLookDownRight]?.doubleValue ?? 0)) * 0.5
+    let lookUp =
+      ((face.blendShapes[.eyeLookUpLeft]?.doubleValue ?? 0)
+        + (face.blendShapes[.eyeLookUpRight]?.doubleValue ?? 0)) * 0.5
+    let lookRight =
+      ((face.blendShapes[.eyeLookOutRight]?.doubleValue ?? 0)
+        + (face.blendShapes[.eyeLookInLeft]?.doubleValue ?? 0)) * 0.5
+    let lookLeft =
+      ((face.blendShapes[.eyeLookOutLeft]?.doubleValue ?? 0)
+        + (face.blendShapes[.eyeLookInRight]?.doubleValue ?? 0)) * 0.5
+
     // Portrait camera sits at top-center (0, 0). +X is user's left, -Y is down.
-    let rawX = Double(0.5 - (avg.x / screenMeters.w))
-    let rawY = Double((-avg.y - 0.004) / screenMeters.h)
-    let alpha = 0.28
+    let rawX = Double(0.5 - (hitX / screenMeters.w)) + (lookRight - lookLeft) * 0.25
+    let rawY = Double((-hitY) / screenMeters.h) + (lookDown - lookUp) * 0.55
+
+    let alpha = 0.30
     let sx = gazeSmoothedX.map { $0 + alpha * (rawX - $0) } ?? rawX
     let sy = gazeSmoothedY.map { $0 + alpha * (rawY - $0) } ?? rawY
     gazeSmoothedX = sx
     gazeSmoothedY = sy
-    gazeRawY = sy
 
-    let x = sx
-    let y = sy + gazeOffset
+    let span = max(0.12, gazeBottom - gazeTop)
+    let normX = sx
+    let normY = 0.06 + (sy - gazeTop) / span * 0.88
+    gazeNormX = normX
+    gazeNormY = normY
 
     if !gazeArmed {
       gazeProgress = 0
       gazeEnteredAt = nil
       gazeLostAt = nil
-      if now >= gazeCooldownUntil && y < gazeLine - 0.14 {
+      if now >= gazeCooldownUntil && normY < gazeLine - 0.14 {
         gazeArmed = true
       }
       return
     }
 
-    let inY = y >= gazeLine
-    let inX = !gazeCorner || x >= 0.52
+    let inY = normY >= gazeLine
+    let inX = !gazeCorner || normX >= 0.52
     if inY && inX {
       gazeLostAt = nil
       let entered = gazeEnteredAt ?? now
@@ -1280,7 +1129,6 @@ final class GestureWatch: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
         fire("gazeBottom", at: now)
       }
     } else if gazeEnteredAt != nil {
-      // Brief 180ms grace so micro-jitter at the zone edge doesn't wipe progress.
       let lost = gazeLostAt ?? now
       gazeLostAt = lost
       if now.timeIntervalSince(lost) > 0.18 {
@@ -1293,25 +1141,17 @@ final class GestureWatch: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
     }
   }
 
-  private func status(face: Bool, hand: Bool, at now: Date) {
-    let interval = enabled.contains("gazeBottom") ? 0.08 : 0.2
-    if now.timeIntervalSince(lastStatus) > interval {
+  private func status(face: Bool, at now: Date) {
+    if now.timeIntervalSince(lastStatus) > 0.065 {
       lastStatus = now
-      let turn = face ? lastTurn * 180 / .pi : 0
-      let nod = face ? lastNod * 180 / .pi : 0
       var args: [String: Any] = [
         "face": face,
-        "hand": hand,
-        "turn": turn,
-        "nod": nod,
         "depth": depth,
       ]
-      if face && depth && enabled.contains("gazeBottom"),
-        let sx = gazeSmoothedX, let sy = gazeSmoothedY
-      {
-        args["gazeX"] = sx
-        args["gazeY"] = sy + gazeOffset
-        args["gazeRawY"] = gazeRawY
+      if face, let sy = gazeSmoothedY {
+        args["gazeX"] = gazeNormX
+        args["gazeY"] = gazeNormY
+        args["gazeRawY"] = sy
         args["gazeProgress"] = gazeProgress
         args["gazeArmed"] = gazeArmed
       }
@@ -1321,142 +1161,9 @@ final class GestureWatch: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
     }
   }
 
-  func captureOutput(
-    _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
-    from connection: AVCaptureConnection
-  ) {
-    guard #available(iOS 15.0, *) else { return }
-    let now = Date()
-    // At most ten a second are read.
-    if now.timeIntervalSince(lastFrame) < 0.1 { return }
-    lastFrame = now
-    guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-    let faceRequest = VNDetectFaceLandmarksRequest()
-    faceRequest.revision = VNDetectFaceLandmarksRequestRevision3
-    let handRequest = VNDetectHumanHandPoseRequest()
-    handRequest.maximumHandCount = 1
-    let wantHand = enabled.contains("swipeLeft") || enabled.contains("swipeRight")
-    // The front camera, phone upright, shown as in a mirror.
-    let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .leftMirrored)
-    try? handler.perform(wantHand ? [faceRequest, handRequest] : [faceRequest])
-    var seenFace = false
-    var seenHand = false
-    if let face = faceRequest.results?.first {
-      seenFace = true
-      read(face: face, at: now)
-    }
-    if wantHand, let hand = handRequest.results?.first {
-      seenHand = true
-      read(hand: hand, at: now)
-    } else if !wantHand {
-      wrists.removeAll()
-    }
-    status(face: seenFace, hand: seenHand, at: now)
-  }
-
   private func fire(_ name: String, at now: Date) {
-    guard enabled.contains(name) else { return }
-    // One gesture is one page: nothing more for a little while.
     if now.timeIntervalSince(lastFire) < 0.8 { return }
     lastFire = now
     DispatchQueue.main.async { self.channel?.invokeMethod("gesture", arguments: name) }
-  }
-
-  @available(iOS 15.0, *)
-  private func read(face: VNFaceObservation, at now: Date) {
-    let yaw = face.yaw?.doubleValue ?? 0
-    let pitch = face.pitch?.doubleValue ?? 0
-    let drop = pitchBase.map { abs(pitch - $0) } ?? 0
-    lastTurn = abs(yaw)
-    lastNod = drop
-    if headArmed {
-      if yaw > turnLine {
-        headArmed = false
-        fire("turnRight", at: now)
-      } else if yaw < -turnLine {
-        headArmed = false
-        fire("turnLeft", at: now)
-      } else if drop > nodLine {
-        headArmed = false
-        fire("nod", at: now)
-      }
-    } else if abs(yaw) < turnLine * 0.4 && drop < nodLine * 0.4 {
-      headArmed = true
-    }
-    // Where the head rests, followed slowly while it is quite still.
-    if headArmed && abs(yaw) < turnLine * 0.25 && drop < nodLine * 0.25 {
-      pitchBase = pitchBase.map { $0 * 0.97 + pitch * 0.03 } ?? pitch
-    }
-
-    guard abs(yaw) < turnLine * 0.6,
-      let leftEye = face.landmarks?.leftEye,
-      let rightEye = face.landmarks?.rightEye
-    else { return }
-    let left = openness(leftEye)
-    let right = openness(rightEye)
-    // How open an eye is when open: the highest lately, let down slowly.
-    openLeft = max(left, openLeft * 0.995)
-    openRight = max(right, openRight * 0.995)
-    guard openLeft > 0, openRight > 0 else { return }
-    eyes(left: 1 - left / openLeft, right: 1 - right / openRight, at: now)
-  }
-
-  /// How shut each eye is, 0 open to 1 shut. Both shut a moment: meant, not
-  /// a blink. One clearly more shut than the other: a wink, though the other
-  /// narrows with it.
-  private func eyes(left: Double, right: Double, at now: Date) {
-    let both = left > 0.5 && right > 0.5 && abs(left - right) < 0.3
-    let leftShut = !both && left > 0.5 && left - right > 0.25
-    let rightShut = !both && right > 0.5 && right - left > 0.25
-    shutBoth = both ? (shutBoth ?? now) : nil
-    shutLeft = leftShut ? (shutLeft ?? now) : nil
-    shutRight = rightShut ? (shutRight ?? now) : nil
-    if !both && !leftShut && !rightShut {
-      if left < 0.4 && right < 0.4 { eyesArmed = true }
-      return
-    }
-    guard eyesArmed else { return }
-    // A blink is over in a tenth of a second; held this long it is meant.
-    if let b = shutBoth, now.timeIntervalSince(b) > eyeHold {
-      eyesArmed = false
-      fire("blink", at: now)
-    } else if let l = shutLeft, now.timeIntervalSince(l) > eyeHold {
-      eyesArmed = false
-      fire("winkLeft", at: now)
-    } else if let r = shutRight, now.timeIntervalSince(r) > eyeHold {
-      eyesArmed = false
-      fire("winkRight", at: now)
-    }
-  }
-
-  /// Height over width of an eye's outline.
-  private func openness(_ eye: VNFaceLandmarkRegion2D) -> Double {
-    let points = eye.normalizedPoints
-    guard let minX = points.map({ $0.x }).min(), let maxX = points.map({ $0.x }).max(),
-      let minY = points.map({ $0.y }).min(), let maxY = points.map({ $0.y }).max(),
-      maxX > minX
-    else { return 0 }
-    return Double((maxY - minY) / (maxX - minX))
-  }
-
-  @available(iOS 15.0, *)
-  private func read(hand: VNHumanHandPoseObservation, at now: Date) {
-    // The middle of what is seen of it: a hand waved close to the camera
-    // often has its wrist out of the picture.
-    guard let points = try? hand.recognizedPoints(.all) else { return }
-    let seen = points.values.filter { $0.confidence > 0.3 }
-    guard seen.count >= 3 else { return }
-    let x = seen.map { $0.location.x }.reduce(0, +) / CGFloat(seen.count)
-    wrists.append((now, x))
-    wrists.removeAll { now.timeIntervalSince($0.0) > 1.0 }
-    guard let first = wrists.first?.1, let last = wrists.last?.1 else { return }
-    // Across a quarter of the picture inside the moment: a swipe.
-    if last - first > 0.25 {
-      wrists.removeAll()
-      fire("swipeRight", at: now)
-    } else if first - last > 0.25 {
-      wrists.removeAll()
-      fire("swipeLeft", at: now)
-    }
   }
 }
