@@ -968,7 +968,7 @@ final class GestureWatch: NSObject, ARSessionDelegate {
   }
 
   private func applyConfig(_ c: Config) {
-    if let gl = c.gazeLine { gazeLine = min(0.95, max(0.55, gl / 100.0)) }
+    if let gl = c.gazeLine { gazeLine = min(0.95, max(0.45, gl / 100.0)) }
     if let gh = c.gazeHold { gazeHold = min(2.0, max(0.20, gh / 1000.0)) }
     if let gt = c.gazeTop { gazeTop = gt / 1000.0 }
     if let gb = c.gazeBottom { gazeBottom = gb / 1000.0 }
@@ -1033,6 +1033,12 @@ final class GestureWatch: NSObject, ARSessionDelegate {
     gazeProgress = 0
     gazeEnteredAt = nil
     gazeLostAt = nil
+  }
+
+  func sessionInterruptionEnded(_ session: ARSession) {
+    if wanted && !arRunning {
+      _ = begin()
+    }
   }
 
   private func readGaze(face: ARFaceAnchor, viewMatrix: simd_float4x4, at now: Date) {
@@ -1102,15 +1108,13 @@ final class GestureWatch: NSObject, ARSessionDelegate {
     gazeNormX = normX
     gazeNormY = normY
 
-    if !gazeArmed {
+    if now < gazeCooldownUntil {
       gazeProgress = 0
       gazeEnteredAt = nil
       gazeLostAt = nil
-      if now >= gazeCooldownUntil && normY < gazeLine - 0.14 {
-        gazeArmed = true
-      }
       return
     }
+    gazeArmed = true
 
     let inY = normY >= gazeLine
     let inX = !gazeCorner || normX >= 0.52
@@ -1125,7 +1129,7 @@ final class GestureWatch: NSObject, ARSessionDelegate {
         gazeProgress = 0
         gazeEnteredAt = nil
         gazeLostAt = nil
-        gazeCooldownUntil = now.addingTimeInterval(0.9)
+        gazeCooldownUntil = now.addingTimeInterval(0.45)
         fire("gazeBottom", at: now)
       }
     } else if gazeEnteredAt != nil {
@@ -1162,7 +1166,7 @@ final class GestureWatch: NSObject, ARSessionDelegate {
   }
 
   private func fire(_ name: String, at now: Date) {
-    if now.timeIntervalSince(lastFire) < 0.8 { return }
+    if now.timeIntervalSince(lastFire) < 0.35 { return }
     lastFire = now
     DispatchQueue.main.async { self.channel?.invokeMethod("gesture", arguments: name) }
   }

@@ -9,8 +9,7 @@ import 'gesture_turn.dart';
 import 'theme.dart';
 
 /// 视线翻页（实验）: full-screen live gaze dot overlay + bottom-anchored test &
-/// calibration zone so the reader sees live trigger feedback right where they
-/// are looking at the bottom of the screen.
+/// one-button calibration panel.
 class GestureTurnPage extends StatefulWidget {
   final ReadingSettings settings;
 
@@ -21,28 +20,47 @@ class GestureTurnPage extends StatefulWidget {
 }
 
 class _GestureTurnPageState extends State<GestureTurnPage> {
+  static const int _defaultSpan = 650;
+  static const int _maxSamples = 90;
+
   String? _error;
   var _started = false;
+  var _calibrating = false;
   var _triggerCount = 0;
   var _flash = false;
   Timer? _flashTimer;
+
+  // Rolling rawY samples collected while calibrating (bottom-only anchor).
+  final List<double> _samples = [];
+  int? _pendingBottom;
+  DateTime _lastCalPush = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void initState() {
     super.initState();
     GestureTurn.instance.last.addListener(_onTrigger);
+    GestureTurn.instance.gaze.addListener(_onGazeSample);
     widget.settings.addListener(_onConfigChanged);
     unawaited(_start());
   }
 
   void _onConfigChanged() {
     if (_started) {
-      unawaited(GestureTurn.instance.watch(widget.settings.gazeConfig));
+      unawaited(GestureTurn.instance.watch(_effectiveConfig()));
     }
   }
 
+  Map<String, int> _effectiveConfig() {
+    final cfg = Map<String, int>.from(widget.settings.gazeConfig);
+    if (_calibrating && _pendingBottom != null) {
+      cfg['gazeBottom'] = _pendingBottom!;
+      cfg['gazeTop'] = _pendingBottom! - _defaultSpan;
+    }
+    return cfg;
+  }
+
   Future<void> _start() async {
-    final failed = await GestureTurn.instance.start(widget.settings.gazeConfig);
+    final failed = await GestureTurn.instance.start(_effectiveConfig());
     if (!mounted) {
       if (failed == null) unawaited(GestureTurn.instance.stop());
       return;
@@ -53,6 +71,70 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
     });
   }
 
+  void _onGazeSample() {
+    if (!_calibrating || !_started) return;
+    final g = GestureTurn.instance.gaze.value;
+    if (!g.tracking) return;
+    _samples.add(g.rawY);
+    if (_samples.length > _maxSamples) {
+      _samples.removeAt(0);
+    }
+    if (_samples.length < 5) return;
+    final now = DateTime.now();
+    if (now.difference(_lastCalPush).inMilliseconds < 180) return;
+    _lastCalPush = now;
+
+    // Use the 80th percentile so brief glances away or single outliers do not
+    // skew the reader's true bottom-of-page gaze anchor.
+    final sorted = List<double>.of(_samples)..sort();
+    final idx = ((sorted.length - 1) * 0.80).round().clamp(0, sorted.length - 1);
+    final bottom = (sorted[idx] * 1000).round().clamp(-1500, 2500);
+    if (_pendingBottom == null || (bottom - _pendingBottom!).abs() >= 6) {
+      _pendingBottom = bottom;
+      unawaited(GestureTurn.instance.watch(_effectiveConfig()));
+    }
+  }
+
+  void _startCalibration() {
+    HapticFeedback.selectionClick();
+    _samples.clear();
+    _pendingBottom = null;
+    setState(() {
+      _calibrating = true;
+      _triggerCount = 0;
+      _flash = false;
+    });
+  }
+
+  void _finishCalibration() {
+    HapticFeedback.mediumImpact();
+    final bottom = _pendingBottom;
+    setState(() {
+      _calibrating = false;
+    });
+    if (bottom != null) {
+      widget.settings.setGazeConfig(
+        gazeBottom: bottom,
+        gazeTop: bottom - _defaultSpan,
+      );
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('校准已完成并保存')));
+    }
+  }
+
+  void _resetCalibration() {
+    _samples.clear();
+    _pendingBottom = null;
+    setState(() => _calibrating = false);
+    widget.settings.setGazeConfig(
+      gazeTop: ReadingSettings.defaultGazeTop,
+      gazeBottom: ReadingSettings.defaultGazeBottom,
+    );
+  }
+
   void _onTrigger() {
     if (!mounted) return;
     HapticFeedback.lightImpact();
@@ -61,42 +143,16 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
       _triggerCount++;
       _flash = true;
     });
-    _flashTimer = Timer(const Duration(milliseconds: 1400), () {
+    _flashTimer = Timer(const Duration(milliseconds: 1200), () {
       if (mounted) setState(() => _flash = false);
     });
-  }
-
-  void _calibrateTop(GazeStatus g) {
-    final s = widget.settings;
-    final top = (g.rawY * 1000).round();
-    final bottom = s.gestureGazeBottom <= top + 180
-        ? top + 550
-        : s.gestureGazeBottom;
-    s.setGazeConfig(gazeTop: top, gazeBottom: bottom);
-    HapticFeedback.selectionClick();
-  }
-
-  void _calibrateBottom(GazeStatus g) {
-    final s = widget.settings;
-    final bottom = (g.rawY * 1000).round();
-    final top = bottom <= s.gestureGazeTop + 180
-        ? bottom - 550
-        : s.gestureGazeTop;
-    s.setGazeConfig(gazeTop: top, gazeBottom: bottom);
-    HapticFeedback.selectionClick();
-  }
-
-  void _resetCalibration() {
-    widget.settings.setGazeConfig(
-      gazeTop: ReadingSettings.defaultGazeTop,
-      gazeBottom: ReadingSettings.defaultGazeBottom,
-    );
   }
 
   @override
   void dispose() {
     _flashTimer?.cancel();
     GestureTurn.instance.last.removeListener(_onTrigger);
+    GestureTurn.instance.gaze.removeListener(_onGazeSample);
     widget.settings.removeListener(_onConfigChanged);
     if (_started) unawaited(GestureTurn.instance.stop());
     super.dispose();
@@ -110,6 +166,7 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
       builder: (context, _) {
         final t = s.theme;
         final accent = Theme.of(context).colorScheme.primary;
+        final bottomPct = (100 - s.gestureGazeLine).clamp(5, 55);
         return Stack(
           children: [
             Scaffold(
@@ -123,7 +180,7 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
                   style: TextStyle(color: t.text, fontSize: 17),
                 ),
                 actions: [
-                  if (s.gazeCalibrated)
+                  if (s.gazeCalibrated && !_calibrating)
                     TextButton(
                       onPressed: _resetCalibration,
                       child: const Text('重置校准'),
@@ -132,60 +189,9 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
               ),
               body: Column(
                 children: [
-                  // Top calibration target physically near the top edge.
-                  ValueListenableBuilder<GazeStatus>(
-                    valueListenable: GestureTurn.instance.gaze,
-                    builder: (context, g, _) => Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: t.surface,
-                          border: Border.all(color: t.outline),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.adjust_rounded,
-                              size: 18,
-                              color: accent,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                '抬头盯住此处后点右侧按钮',
-                                style: TextStyle(color: t.muted, fontSize: 12),
-                              ),
-                            ),
-                            FilledButton.tonal(
-                              onPressed: g.tracking
-                                  ? () => _calibrateTop(g)
-                                  : null,
-                              style: FilledButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
-                                ),
-                              ),
-                              child: const Text(
-                                '校准顶部',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  // Middle controls.
                   Expanded(
                     child: ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                       children: [
                         if (_error != null)
                           Container(
@@ -252,11 +258,11 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
                               _slider(
                                 t,
                                 '页底触发区',
-                                '底部 ${100 - s.gestureGazeLine}%',
-                                s.gestureGazeLine,
+                                '底部 $bottomPct%',
+                                bottomPct,
+                                5,
                                 55,
-                                95,
-                                (v) => s.setGazeConfig(gazeLine: v),
+                                (v) => s.setGazeConfig(gazeLine: 100 - v),
                               ),
                               Divider(height: 1, color: t.outline),
                               _slider(
@@ -274,9 +280,6 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
                       ],
                     ),
                   ),
-                  // Bottom-pinned real test & result panel: physically sits at
-                  // the bottom of the screen so looking down shows the result
-                  // directly in view.
                   _bottomTestPanel(t, s, accent),
                 ],
               ),
@@ -292,7 +295,6 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
                       line: s.gestureGazeLine / 100.0,
                       cornerOnly: s.gestureGazeCorner,
                       accent: accent,
-                      muted: t.muted,
                       flashing: _flash,
                     ),
                   ),
@@ -323,13 +325,19 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
           headline = '正在启动面容追踪…';
         } else if (!g.face) {
           headline = '请正对屏幕以追踪视线';
-        } else if (!g.armed) {
-          headline = '已触发 · 抬眼看上方重新就绪';
         } else if (g.progress > 0.04) {
           headline = '命中页底 · 正在充能翻页…';
+        } else if (_calibrating) {
+          headline = '校准中 · 盯住下方尝试触发几次翻页';
         } else {
-          headline = '盯住这里测试页底翻页';
+          headline = '页底测试区';
         }
+
+        final String subtitle = _calibrating
+            ? '确认能顺利触发几次后，点击「校准完毕」（当前 Y $pctY% · X $pctX%）'
+            : g.tracking
+                ? '点击「开始校准」，盯住这里尝试触发几次翻页后再点「校准完毕」（Y $pctY% · X $pctX%）'
+                : '点击「开始校准」，盯住下方测试区尝试触发几次翻页后再点「校准完毕」';
 
         return Container(
           margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
@@ -339,8 +347,10 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
                 ? accent.withValues(alpha: 0.16)
                 : t.surface.withValues(alpha: 0.94),
             border: Border.all(
-              color: _flash ? accent : accent.withValues(alpha: 0.45),
-              width: _flash ? 1.8 : 1.2,
+              color: _flash || _calibrating
+                  ? accent
+                  : accent.withValues(alpha: 0.45),
+              width: _flash || _calibrating ? 1.8 : 1.2,
             ),
             borderRadius: BorderRadius.circular(14),
           ),
@@ -348,7 +358,17 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Text(
+                '“他合上书卷，目光落在这一页的最后一行字上。”',
+                style: TextStyle(
+                  color: t.text.withValues(alpha: 0.85),
+                  fontSize: 13.5,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 8),
               Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
                     child: Column(
@@ -357,33 +377,53 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
                         Text(
                           headline,
                           style: TextStyle(
-                            color: _flash ? accent : t.text,
+                            color: _flash || _calibrating ? accent : t.text,
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          g.tracking
-                              ? '落点 Y $pctY% · X $pctX%  ·  触发 $_triggerCount 次'
-                              : '先点顶部「校准顶部」，再看这里点「校准底部」',
-                          style: TextStyle(color: t.muted, fontSize: 12),
+                          subtitle,
+                          style: TextStyle(
+                            color: t.muted,
+                            fontSize: 11.5,
+                            height: 1.4,
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  FilledButton.tonal(
-                    onPressed: g.tracking ? () => _calibrateBottom(g) : null,
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                    ),
-                    child: const Text('校准底部', style: TextStyle(fontSize: 12)),
-                  ),
+                  const SizedBox(width: 10),
+                  _calibrating
+                      ? FilledButton(
+                          onPressed: _finishCalibration,
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                          ),
+                          child: const Text(
+                            '校准完毕',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        )
+                      : FilledButton.tonal(
+                          onPressed: _started ? _startCalibration : null,
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                          ),
+                          child: Text(
+                            s.gazeCalibrated ? '重新校准' : '开始校准',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
                 ],
               ),
               const SizedBox(height: 10),
@@ -441,7 +481,6 @@ class _FullScreenGazePainter extends CustomPainter {
   final double line;
   final bool cornerOnly;
   final Color accent;
-  final Color muted;
   final bool flashing;
 
   const _FullScreenGazePainter({
@@ -449,22 +488,17 @@ class _FullScreenGazePainter extends CustomPainter {
     required this.line,
     required this.cornerOnly,
     required this.accent,
-    required this.muted,
     required this.flashing,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Subtle shaded bottom trigger area matching the real screen threshold.
     final topY = (line * size.height).clamp(0.0, size.height);
     final leftX = cornerOnly ? size.width * 0.52 : 0.0;
     final zoneRect = Rect.fromLTRB(leftX, topY, size.width, size.height);
     canvas.drawRect(
       zoneRect,
-      Paint()
-        ..color = accent.withValues(
-          alpha: flashing ? 0.14 : (gaze.armed ? 0.07 : 0.03),
-        ),
+      Paint()..color = accent.withValues(alpha: flashing ? 0.14 : 0.07),
     );
     canvas.drawLine(
       Offset(leftX, topY),
@@ -488,13 +522,11 @@ class _FullScreenGazePainter extends CustomPainter {
     final dx = gaze.x.clamp(0.02, 0.98) * size.width;
     final dy = gaze.y.clamp(0.02, 0.98) * size.height;
     final center = Offset(dx, dy);
-    final dotColor = gaze.armed ? accent : muted;
 
-    // Soft halo so the dot is easy to spot in peripheral vision.
     canvas.drawCircle(
       center,
       18,
-      Paint()..color = dotColor.withValues(alpha: 0.16),
+      Paint()..color = accent.withValues(alpha: 0.16),
     );
 
     if (gaze.progress > 0.02) {
@@ -511,7 +543,7 @@ class _FullScreenGazePainter extends CustomPainter {
       );
     }
 
-    canvas.drawCircle(center, 7, Paint()..color = dotColor);
+    canvas.drawCircle(center, 7, Paint()..color = accent);
     canvas.drawCircle(
       center,
       2.5,
@@ -525,6 +557,5 @@ class _FullScreenGazePainter extends CustomPainter {
       oldDelegate.line != line ||
       oldDelegate.cornerOnly != cornerOnly ||
       oldDelegate.accent != accent ||
-      oldDelegate.muted != muted ||
       oldDelegate.flashing != flashing;
 }

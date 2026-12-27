@@ -232,12 +232,12 @@ class ReadingSettings extends ChangeNotifier {
 
   /// 视线翻页（实验，Face ID iPhone）: auto-turn to the next page when the
   /// reader's gaze reaches and holds at the bottom of the screen.
-  /// `gestureGazeLine`: vertical threshold in % of screen height (55..95).
+  /// `gestureGazeLine`: vertical threshold in % of screen height (45..95).
   /// `gestureGazeHold`: dwell time in ms (250..1500).
   /// `gestureGazeTop` / `gestureGazeBottom`: calibrated rawY * 1000 bounds.
   /// `gestureGazeCorner`: when true, require bottom-right zone (x >= 52%).
   bool gestureTurn = false;
-  int gestureGazeLine = 80;
+  int gestureGazeLine = 76;
   int gestureGazeHold = 550;
   int gestureGazeTop = 50;
   int gestureGazeBottom = 720;
@@ -361,7 +361,7 @@ class ReadingSettings extends ChangeNotifier {
     s.openBookToDetail = p.getBool('openBookToDetail') ?? s.openBookToDetail;
     s.gestureTurn = p.getBool('gestureTurn') ?? s.gestureTurn;
     s.gestureGazeLine =
-        (p.getInt('gestureGazeLine') ?? s.gestureGazeLine).clamp(55, 95);
+        (p.getInt('gestureGazeLine') ?? s.gestureGazeLine).clamp(45, 95);
     s.gestureGazeHold =
         (p.getInt('gestureGazeHold') ?? s.gestureGazeHold).clamp(250, 1500);
     s.gestureGazeTop = p.getInt('gestureGazeTop') ?? s.gestureGazeTop;
@@ -494,7 +494,7 @@ class ReadingSettings extends ChangeNotifier {
     bool? gazeCorner,
   }) {
     if (gazeLine != null) {
-      gestureGazeLine = gazeLine.clamp(55, 95);
+      gestureGazeLine = gazeLine.clamp(45, 95);
       _prefs?.setInt('gestureGazeLine', gestureGazeLine);
     }
     if (gazeHold != null) {

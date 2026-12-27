@@ -139,11 +139,16 @@ class _ReaderPageState extends State<ReaderPage> {
     _eyeReminderSeconds = 0;
     _eggWindowChars = 0;
     EasterEggEngine.instance.onBackground();
+    if (_gestureOn) {
+      _gestureOn = false;
+      unawaited(GestureTurn.instance.stop());
+    }
   }
 
   void _onReaderResume() {
     _onPrepareTick();
     EasterEggEngine.instance.onResume();
+    _syncGesture();
   }
 
   void _syncEyeReminder() {
@@ -1518,40 +1523,78 @@ class _ReaderPageState extends State<ReaderPage> {
                     ),
                   ),
                   EasterEggBannerOverlay(theme: t),
-                  if (GestureTurn.available && widget.settings.gestureTurn)
+                  if (GestureTurn.available &&
+                      widget.settings.gestureTurn &&
+                      !showControls)
                     Positioned(
-                      left: widget.settings.gestureGazeCorner ? null : 28,
-                      right: 28,
-                      bottom: math.max(8.0, systemInsets.bottom * 0.45),
+                      left: 16,
+                      right: 16,
+                      bottom: math.max(14.0, systemInsets.bottom - 18.0),
                       child: IgnorePointer(
                         child: ValueListenableBuilder<GazeStatus>(
                           valueListenable: GestureTurn.instance.gaze,
                           builder: (context, g, _) {
-                            if (!g.tracking || g.progress <= 0.04) {
-                              return const SizedBox.shrink();
-                            }
                             final accent =
                                 Theme.of(context).colorScheme.primary;
+                            final bool charging =
+                                g.tracking && g.progress > 0.04;
+                            final Color dotColor;
+                            final String label;
+                            if (!g.face || !g.tracking) {
+                              dotColor = const Color(0xFFD08A3E);
+                              label = '未对准面容';
+                            } else if (charging) {
+                              dotColor = accent;
+                              label = '即将翻页';
+                            } else {
+                              dotColor = const Color(0xFF4CAF75);
+                              label = '视线追踪中';
+                            }
                             return Align(
                               alignment: widget.settings.gestureGazeCorner
                                   ? Alignment.bottomRight
                                   : Alignment.bottomCenter,
-                              child: SizedBox(
-                                width: widget.settings.gestureGazeCorner
-                                    ? 96
-                                    : 140,
-                                height: 3,
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(2),
-                                  child: LinearProgressIndicator(
-                                    value: g.progress.clamp(0.0, 1.0),
-                                    backgroundColor:
-                                        t.muted.withValues(alpha: 0.16),
-                                    valueColor: AlwaysStoppedAnimation(
-                                      accent.withValues(alpha: 0.78),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 5.5,
+                                    height: 5.5,
+                                    decoration: BoxDecoration(
+                                      color: dotColor.withValues(alpha: 0.88),
+                                      shape: BoxShape.circle,
                                     ),
                                   ),
-                                ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    label,
+                                    style: TextStyle(
+                                      color: charging
+                                          ? accent.withValues(alpha: 0.9)
+                                          : t.muted.withValues(alpha: 0.72),
+                                      fontSize: 10,
+                                      height: 1.1,
+                                    ),
+                                  ),
+                                  if (charging) ...[
+                                    const SizedBox(width: 7),
+                                    SizedBox(
+                                      width: 52,
+                                      height: 3,
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(2),
+                                        child: LinearProgressIndicator(
+                                          value: g.progress.clamp(0.0, 1.0),
+                                          backgroundColor:
+                                              t.muted.withValues(alpha: 0.16),
+                                          valueColor: AlwaysStoppedAnimation(
+                                            accent.withValues(alpha: 0.85),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             );
                           },
