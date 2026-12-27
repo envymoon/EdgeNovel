@@ -6,6 +6,7 @@ import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
+import 'ambient_audio.dart';
 import 'annotation_page.dart';
 import 'app_localizations.dart';
 import 'ai_page.dart';
@@ -124,8 +125,11 @@ class _ReaderPageState extends State<ReaderPage> {
     // Opened for a chapter tapped in 已合成.
     WidgetsBinding.instance.addPostFrameCallback((_) => _onSpokenWanted());
     _unlistenGesture = GestureTurn.instance.listen(_onGesture);
+    GestureTurn.instance.gaze.addListener(_onGazeDistance);
     widget.settings.addListener(_syncGesture);
+    widget.settings.addListener(_syncAmbient);
     _syncGesture();
+    _syncAmbient();
     _lastEyeReminderOn = widget.settings.eyeCareReminder;
     _lastEyeReminderMinutes = widget.settings.eyeCareReminderMinutes;
     widget.settings.addListener(_syncEyeReminder);
@@ -138,17 +142,31 @@ class _ReaderPageState extends State<ReaderPage> {
   void _onReaderBackground() {
     _eyeReminderSeconds = 0;
     _eggWindowChars = 0;
+    _gestureResumeTimer?.cancel();
     EasterEggEngine.instance.onBackground();
     if (_gestureOn) {
       _gestureOn = false;
-      unawaited(GestureTurn.instance.stop());
+      unawaited(GestureTurn.instance.stop('reader'));
+    }
+    if (_tooClose) {
+      _closeSince = null;
+      if (mounted) setState(() => _tooClose = false);
+    }
+    if (!_tts.playing && AmbientAudio.instance.playing) {
+      unawaited(AmbientAudio.instance.stop());
     }
   }
 
   void _onReaderResume() {
     _onPrepareTick();
     EasterEggEngine.instance.onResume();
-    _syncGesture();
+    _syncAmbient();
+    // Wait briefly after resume so iOS Face ID unlock finishes releasing the
+    // TrueDepth camera before ARSession restarts.
+    _gestureResumeTimer?.cancel();
+    _gestureResumeTimer = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) _syncGesture();
+    });
   }
 
   void _syncEyeReminder() {
@@ -281,27 +299,97 @@ class _ReaderPageState extends State<ReaderPage> {
     );
   }
 
-  /// 视线翻页（实验）: TrueDepth gaze runs while a book is open with it on.
+  /// 视线翻页 & 阅读距离提醒: TrueDepth runs while either feature is on.
   late final void Function() _unlistenGesture;
   var _gestureOn = false;
+  Timer? _gestureResumeTimer;
+  var _tooClose = false;
+  var _tooCloseCm = 0;
+  DateTime? _closeSince;
+  DateTime _distanceSnoozeUntil = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _syncAmbient() {
+    unawaited(
+      AmbientAudio.instance.sync(
+        enabled: widget.settings.ambientEnabled,
+        scene: widget.settings.ambientScene,
+        volume: widget.settings.ambientVolume,
+        timerMinutes: widget.settings.ambientTimerMinutes,
+        onSleepExpired: () {
+          if (mounted) widget.settings.setAmbientEnabled(false);
+        },
+      ),
+    );
+  }
 
   void _syncGesture() {
-    final want = GestureTurn.available && widget.settings.gestureTurn;
+    final s = widget.settings;
+    final want =
+        GestureTurn.available && (s.gestureTurn || s.eyeDistanceReminder);
+    if (!s.eyeDistanceReminder && _tooClose) {
+      _closeSince = null;
+      if (mounted) setState(() => _tooClose = false);
+    }
     if (want == _gestureOn) {
       if (want) {
-        unawaited(GestureTurn.instance.watch(widget.settings.gazeConfig));
+        unawaited(GestureTurn.instance.watch(s.readerGazeConfig));
       }
       return;
     }
     _gestureOn = want;
     if (want) {
       unawaited(
-        GestureTurn.instance.start(widget.settings.gazeConfig).then((failed) {
-          if (failed != null) _gestureOn = false;
+        GestureTurn.instance.start('reader', s.readerGazeConfig).then((failed) {
+          if (failed != null) {
+            _gestureOn = false;
+            if (mounted && s.eyeDistanceReminder && !s.gestureTurn) {
+              s.setEyeDistanceReminder(false);
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(SnackBar(content: Text(failed)));
+            }
+          }
         }),
       );
     } else {
-      unawaited(GestureTurn.instance.stop());
+      _closeSince = null;
+      if (_tooClose && mounted) setState(() => _tooClose = false);
+      unawaited(GestureTurn.instance.stop('reader'));
+    }
+  }
+
+  void _onGazeDistance() {
+    if (!mounted || !_gestureOn || !widget.settings.eyeDistanceReminder) {
+      return;
+    }
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    final now = DateTime.now();
+    if (now.isBefore(_distanceSnoozeUntil)) {
+      _closeSince = null;
+      if (_tooClose) setState(() => _tooClose = false);
+      return;
+    }
+    final dist = GestureTurn.instance.gaze.value.distanceCm;
+    final limit = widget.settings.eyeDistanceCm;
+    if (dist == null) {
+      _closeSince = null;
+      if (_tooClose) setState(() => _tooClose = false);
+      return;
+    }
+    if (dist < limit) {
+      _closeSince ??= now;
+      final cm = dist.round();
+      if (!_tooClose && now.difference(_closeSince!).inMilliseconds >= 2200) {
+        setState(() {
+          _tooClose = true;
+          _tooCloseCm = cm;
+        });
+      } else if (_tooClose && cm != _tooCloseCm) {
+        setState(() => _tooCloseCm = cm);
+      }
+    } else if (dist >= limit + 3) {
+      _closeSince = null;
+      if (_tooClose) setState(() => _tooClose = false);
     }
   }
 
@@ -316,7 +404,7 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   void _onGesture() {
-    if (!_gestureOn || !mounted) return;
+    if (!_gestureOn || !widget.settings.gestureTurn || !mounted) return;
     // Not while a page is open over the book.
     if (ModalRoute.of(context)?.isCurrent != true) return;
     _page(1);
@@ -327,12 +415,16 @@ class _ReaderPageState extends State<ReaderPage> {
     _lookupTimer?.cancel();
     _eggTimer?.cancel();
     _eyeReminderTimer?.cancel();
+    _gestureResumeTimer?.cancel();
     widget.settings.removeListener(_syncEyeReminder);
+    widget.settings.removeListener(_syncAmbient);
+    unawaited(AmbientAudio.instance.stop());
     _pageInfo.removeListener(_onEggPageTurn);
     EasterEggEngine.instance.dismissBanner();
     _unlistenGesture();
+    GestureTurn.instance.gaze.removeListener(_onGazeDistance);
     widget.settings.removeListener(_syncGesture);
-    if (_gestureOn) unawaited(GestureTurn.instance.stop());
+    if (_gestureOn) unawaited(GestureTurn.instance.stop('reader'));
     spokenChapterWanted.removeListener(_onSpokenWanted);
     widget.reader.removeListener(_onChapter);
     _positions.itemPositions.removeListener(_onScroll);
@@ -1523,6 +1615,70 @@ class _ReaderPageState extends State<ReaderPage> {
                     ),
                   ),
                   EasterEggBannerOverlay(theme: t),
+                  if (_tooClose && widget.settings.eyeDistanceReminder)
+                    Positioned(
+                      top: math.max(12.0, systemInsets.top + 8.0),
+                      left: 20,
+                      right: 20,
+                      child: Center(
+                        child: Material(
+                          color: t.raisedSurface.withValues(alpha: 0.94),
+                          elevation: 3,
+                          shadowColor: Colors.black.withValues(alpha: 0.16),
+                          shape: RoundedRectangleBorder(
+                            side: BorderSide(
+                              color: const Color(0xFFD08A3E)
+                                  .withValues(alpha: 0.55),
+                            ),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.visibility_outlined,
+                                  size: 16,
+                                  color: Color(0xFFD08A3E),
+                                ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    '离屏幕偏近（约 $_tooCloseCm cm），建议保持 ${widget.settings.eyeDistanceCm} cm 以上',
+                                    style: TextStyle(
+                                      color: t.text,
+                                      fontSize: 12,
+                                      height: 1.3,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                IconButton(
+                                  onPressed: () {
+                                    _distanceSnoozeUntil = DateTime.now()
+                                        .add(const Duration(minutes: 2));
+                                    _closeSince = null;
+                                    setState(() => _tooClose = false);
+                                  },
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 28,
+                                    minHeight: 28,
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                  icon: Icon(
+                                    Icons.close,
+                                    size: 15,
+                                    color: t.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   if (GestureTurn.available &&
                       widget.settings.gestureTurn &&
                       !showControls)

@@ -279,6 +279,18 @@ class ReadingSettings extends ChangeNotifier {
   int eyeCareReminderMinutes = 45;
   static const eyeCareReminderPresets = [20, 30, 45, 60];
 
+  /// Face ID TrueDepth eye-to-screen distance eye-care reminder (iOS).
+  bool eyeDistanceReminder = false;
+  int eyeDistanceCm = 30;
+  static const int recommendedEyeDistanceCm = 30;
+
+  /// Minimalist offline ambient white noise while reading.
+  bool ambientEnabled = false;
+  String ambientScene = 'rain';
+  double ambientVolume = 0.35;
+  int ambientTimerMinutes = 0;
+  static const ambientTimerPresets = [0, 15, 30, 60];
+
   ColorFilter? get eyeCareColorFilter {
     if (!eyeCareFilter) return null;
     final s = eyeCareStrength.clamp(0.15, 0.85);
@@ -389,6 +401,16 @@ class ReadingSettings extends ChangeNotifier {
     s.eyeCareReminderMinutes =
         (p.getInt('eyeCareReminderMinutes') ?? s.eyeCareReminderMinutes)
             .clamp(1, 180);
+    s.eyeDistanceReminder =
+        p.getBool('eyeDistanceReminder') ?? s.eyeDistanceReminder;
+    s.eyeDistanceCm =
+        (p.getInt('eyeDistanceCm') ?? s.eyeDistanceCm).clamp(20, 45);
+    s.ambientEnabled = p.getBool('ambientEnabled') ?? s.ambientEnabled;
+    s.ambientScene = p.getString('ambientScene') ?? s.ambientScene;
+    s.ambientVolume =
+        (p.getDouble('ambientVolume') ?? s.ambientVolume).clamp(0.05, 1.0);
+    s.ambientTimerMinutes =
+        (p.getInt('ambientTimerMinutes') ?? s.ambientTimerMinutes).clamp(0, 180);
     // A saved choice stays; only a first run gets the new default.
     s.pageMode =
         PageMode.values[(p.getInt('pageMode') ?? s.pageMode.index).clamp(
@@ -520,14 +542,66 @@ class ReadingSettings extends ChangeNotifier {
       gestureGazeTop != defaultGazeTop ||
       gestureGazeBottom != defaultGazeBottom;
 
-  /// Settings pushed to native ARKit eye-gaze tracker.
+  /// Settings pushed to native ARKit eye-gaze tracker (test page: turn always active).
   Map<String, int> get gazeConfig => {
+    'gazeTurn': 1,
     'gazeLine': gestureGazeLine,
     'gazeHold': gestureGazeHold,
     'gazeTop': gestureGazeTop,
     'gazeBottom': gestureGazeBottom,
     'gazeCorner': gestureGazeCorner ? 1 : 0,
   };
+
+  /// Settings pushed while reading (allows distance reminder even if gaze turn is off).
+  Map<String, int> get readerGazeConfig => {
+    ...gazeConfig,
+    'gazeTurn': gestureTurn ? 1 : 0,
+  };
+
+  void setEyeDistanceReminder(bool value) {
+    if (eyeDistanceReminder == value) return;
+    eyeDistanceReminder = value;
+    _prefs?.setBool('eyeDistanceReminder', value);
+    notifyListeners();
+  }
+
+  void setEyeDistanceCm(int value) {
+    final next = value.clamp(20, 45);
+    if (eyeDistanceCm == next) return;
+    eyeDistanceCm = next;
+    _prefs?.setInt('eyeDistanceCm', next);
+    notifyListeners();
+  }
+
+  void setAmbientEnabled(bool value) {
+    if (ambientEnabled == value) return;
+    ambientEnabled = value;
+    _prefs?.setBool('ambientEnabled', value);
+    notifyListeners();
+  }
+
+  void setAmbientScene(String scene) {
+    if (ambientScene == scene) return;
+    ambientScene = scene;
+    _prefs?.setString('ambientScene', scene);
+    notifyListeners();
+  }
+
+  void setAmbientVolume(double value) {
+    final next = value.clamp(0.05, 1.0);
+    if ((ambientVolume - next).abs() < 0.005) return;
+    ambientVolume = next;
+    _prefs?.setDouble('ambientVolume', next);
+    notifyListeners();
+  }
+
+  void setAmbientTimerMinutes(int minutes) {
+    final next = minutes.clamp(0, 180);
+    if (ambientTimerMinutes == next) return;
+    ambientTimerMinutes = next;
+    _prefs?.setInt('ambientTimerMinutes', next);
+    notifyListeners();
+  }
 
   /// One tap to 夜读 from whatever light theme is on, and back to it from
   /// any dark one.

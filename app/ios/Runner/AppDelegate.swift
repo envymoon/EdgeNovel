@@ -867,7 +867,8 @@ final class GestureWatch: NSObject, ARSessionDelegate {
   private var wanted = false
 
   // User-tunable gaze parameters (on `queue`).
-  private var gazeLine = 0.80
+  private var gazeTurnEnabled = true
+  private var gazeLine = 0.76
   private var gazeHold = 0.55
   private var gazeTop = 0.05
   private var gazeBottom = 0.72
@@ -877,10 +878,14 @@ final class GestureWatch: NSObject, ARSessionDelegate {
 
   // Tracking state (on `queue`).
   private var lastFrame = Date.distantPast
+  private var lastFrameAt = Date.distantPast
   private var lastFire = Date.distantPast
   private var lastStatus = Date.distantPast
+  private var failRetries = 0
+  private var watchdog: DispatchSourceTimer?
   private var gazeSmoothedX: Double?
   private var gazeSmoothedY: Double?
+  private var smoothedDistCm: Double?
   private var gazeNormX: Double = 0.5
   private var gazeNormY: Double = 0.5
   private var gazeProgress: Double = 0.0
@@ -936,6 +941,7 @@ final class GestureWatch: NSObject, ARSessionDelegate {
     case "stop":
       queue.async {
         self.wanted = false
+        self.stopWatchdog()
         if self.arRunning {
           self.arSession.pause()
           self.arRunning = false
@@ -948,6 +954,7 @@ final class GestureWatch: NSObject, ARSessionDelegate {
   }
 
   private struct Config {
+    let gazeTurn: Bool?
     let gazeLine: Double?
     let gazeHold: Double?
     let gazeTop: Double?
@@ -959,6 +966,7 @@ final class GestureWatch: NSObject, ARSessionDelegate {
     let a = call.arguments as? [String: Any]
     func n(_ k: String) -> Double? { (a?[k] as? NSNumber)?.doubleValue }
     return Config(
+      gazeTurn: n("gazeTurn").map { $0 != 0 },
       gazeLine: n("gazeLine"),
       gazeHold: n("gazeHold"),
       gazeTop: n("gazeTop"),
@@ -968,34 +976,68 @@ final class GestureWatch: NSObject, ARSessionDelegate {
   }
 
   private func applyConfig(_ c: Config) {
+    if let gtOn = c.gazeTurn { gazeTurnEnabled = gtOn }
     if let gl = c.gazeLine { gazeLine = min(0.95, max(0.45, gl / 100.0)) }
     if let gh = c.gazeHold { gazeHold = min(2.0, max(0.20, gh / 1000.0)) }
     if let gt = c.gazeTop { gazeTop = gt / 1000.0 }
     if let gb = c.gazeBottom { gazeBottom = gb / 1000.0 }
     if let gc = c.gazeCorner { gazeCorner = gc }
+    if !gazeTurnEnabled {
+      gazeProgress = 0
+      gazeEnteredAt = nil
+      gazeLostAt = nil
+    }
   }
 
-  private func begin() -> String? {
+  private func begin(forceRestart: Bool = false) -> String? {
     guard wanted else { return nil }
-    resetState()
-    if !arRunning {
-      let config = ARFaceTrackingConfiguration()
-      config.maximumNumberOfTrackedFaces = 1
-      config.isLightEstimationEnabled = false
-      if let slow = ARFaceTrackingConfiguration.supportedVideoFormats.min(by: {
-        $0.framesPerSecond < $1.framesPerSecond
-      }) {
-        config.videoFormat = slow
-      }
-      arSession.run(config, options: [.resetTracking])
-      arRunning = true
+    let healthy = arRunning && !forceRestart && Date().timeIntervalSince(lastFrameAt) < 2.0
+    if healthy {
+      startWatchdog()
+      return nil
     }
+    resetState()
+    let config = ARFaceTrackingConfiguration()
+    config.maximumNumberOfTrackedFaces = 1
+    config.isLightEstimationEnabled = false
+    if let slow = ARFaceTrackingConfiguration.supportedVideoFormats.min(by: {
+      $0.framesPerSecond < $1.framesPerSecond
+    }) {
+      config.videoFormat = slow
+    }
+    lastFrameAt = Date()
+    arSession.run(config, options: [.resetTracking])
+    arRunning = true
+    startWatchdog()
     return nil
+  }
+
+  private func startWatchdog() {
+    guard watchdog == nil else { return }
+    let timer = DispatchSource.makeTimerSource(queue: queue)
+    timer.schedule(deadline: .now() + 2.5, repeating: 2.0)
+    timer.setEventHandler { [weak self] in
+      guard let self = self, self.wanted else { return }
+      let stale = !self.arRunning || Date().timeIntervalSince(self.lastFrameAt) > 3.5
+      if stale {
+        self.arSession.pause()
+        self.arRunning = false
+        _ = self.begin(forceRestart: true)
+      }
+    }
+    timer.resume()
+    watchdog = timer
+  }
+
+  private func stopWatchdog() {
+    watchdog?.cancel()
+    watchdog = nil
   }
 
   private func resetState() {
     gazeSmoothedX = nil
     gazeSmoothedY = nil
+    smoothedDistCm = nil
     gazeNormX = 0.5
     gazeNormY = 0.5
     gazeProgress = 0.0
@@ -1008,7 +1050,10 @@ final class GestureWatch: NSObject, ARSessionDelegate {
   func session(_ session: ARSession, didUpdate frame: ARFrame) {
     guard #available(iOS 15.0, *), arRunning else { return }
     let now = Date()
-    if now.timeIntervalSince(lastFrame) < 0.06 { return }
+    lastFrameAt = now
+    failRetries = 0
+    let minStep = gazeTurnEnabled ? 0.06 : 0.16
+    if now.timeIntervalSince(lastFrame) < minStep { return }
     lastFrame = now
     var seenFace = false
     if let face = frame.anchors.compactMap({ $0 as? ARFaceAnchor }).first, face.isTracked {
@@ -1018,6 +1063,7 @@ final class GestureWatch: NSObject, ARSessionDelegate {
         viewMatrix: frame.camera.viewMatrix(for: .portrait),
         at: now)
     } else {
+      smoothedDistCm = nil
       gazeProgress = 0
       gazeEnteredAt = nil
       gazeLostAt = nil
@@ -1027,29 +1073,36 @@ final class GestureWatch: NSObject, ARSessionDelegate {
 
   func session(_ session: ARSession, didFailWithError error: Error) {
     arRunning = false
-  }
-
-  func sessionWasInterrupted(_ session: ARSession) {
     gazeProgress = 0
     gazeEnteredAt = nil
     gazeLostAt = nil
+    guard wanted, failRetries < 6 else { return }
+    failRetries += 1
+    let delay = 0.6 * Double(failRetries)
+    queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+      guard let self = self, self.wanted, !self.arRunning else { return }
+      _ = self.begin(forceRestart: true)
+    }
+  }
+
+  func sessionWasInterrupted(_ session: ARSession) {
+    arRunning = false
+    smoothedDistCm = nil
+    gazeProgress = 0
+    gazeEnteredAt = nil
+    gazeLostAt = nil
+    status(face: false, at: Date())
   }
 
   func sessionInterruptionEnded(_ session: ARSession) {
-    if wanted && !arRunning {
-      _ = begin()
+    guard wanted else { return }
+    queue.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+      guard let self = self, self.wanted else { return }
+      _ = self.begin(forceRestart: true)
     }
   }
 
   private func readGaze(face: ARFaceAnchor, viewMatrix: simd_float4x4, at now: Date) {
-    // Only pause during genuine full blinks; looking down naturally drops upper
-    // eyelids to 0.45–0.65, so threshold must stay high (0.80 on both eyes).
-    let leftBlink = face.blendShapes[.eyeBlinkLeft]?.doubleValue ?? 0
-    let rightBlink = face.blendShapes[.eyeBlinkRight]?.doubleValue ?? 0
-    if leftBlink > 0.80 && rightBlink > 0.80 {
-      return
-    }
-
     let camFromFace = simd_mul(viewMatrix, face.transform)
     let lEye = SIMD3<Float>(
       face.leftEyeTransform.columns.3.x,
@@ -1061,8 +1114,30 @@ final class GestureWatch: NSObject, ARSessionDelegate {
       face.rightEyeTransform.columns.3.z)
     let midEye = (lEye + rEye) * 0.5
     let originCam4 = simd_mul(camFromFace, SIMD4<Float>(midEye, 1))
-    let targetCam4 = simd_mul(camFromFace, SIMD4<Float>(face.lookAtPoint, 1))
     let o = SIMD3<Float>(originCam4.x, originCam4.y, originCam4.z)
+
+    // TrueDepth physical eye-to-screen distance in centimeters (smoothed).
+    let rawDistCm = Double(simd_length(o) * 100.0)
+    if rawDistCm > 5.0 && rawDistCm < 160.0 {
+      smoothedDistCm = smoothedDistCm.map { $0 + 0.22 * (rawDistCm - $0) } ?? rawDistCm
+    }
+
+    guard gazeTurnEnabled else {
+      gazeProgress = 0
+      gazeEnteredAt = nil
+      gazeLostAt = nil
+      return
+    }
+
+    // Only pause during genuine full blinks; looking down naturally drops upper
+    // eyelids to 0.45–0.65, so threshold must stay high (0.80 on both eyes).
+    let leftBlink = face.blendShapes[.eyeBlinkLeft]?.doubleValue ?? 0
+    let rightBlink = face.blendShapes[.eyeBlinkRight]?.doubleValue ?? 0
+    if leftBlink > 0.80 && rightBlink > 0.80 {
+      return
+    }
+
+    let targetCam4 = simd_mul(camFromFace, SIMD4<Float>(face.lookAtPoint, 1))
     let rawDir = SIMD3<Float>(
       targetCam4.x - originCam4.x,
       targetCam4.y - originCam4.y,
@@ -1146,13 +1221,17 @@ final class GestureWatch: NSObject, ARSessionDelegate {
   }
 
   private func status(face: Bool, at now: Date) {
-    if now.timeIntervalSince(lastStatus) > 0.065 {
+    let interval = gazeTurnEnabled ? 0.065 : 0.20
+    if now.timeIntervalSince(lastStatus) > interval {
       lastStatus = now
       var args: [String: Any] = [
         "face": face,
         "depth": depth,
       ]
-      if face, let sy = gazeSmoothedY {
+      if face, let dist = smoothedDistCm {
+        args["distanceCm"] = dist
+      }
+      if face && gazeTurnEnabled, let sy = gazeSmoothedY {
         args["gazeX"] = gazeNormX
         args["gazeY"] = gazeNormY
         args["gazeRawY"] = sy

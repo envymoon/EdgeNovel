@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 
+import 'ambient_audio.dart';
 import 'app_localizations.dart';
+import 'gesture_turn.dart';
 import 'platform_support.dart';
 import 'reader_state.dart';
 import 'theme.dart';
@@ -139,6 +141,12 @@ class ReadingAssistantDrawer extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 18),
+              _section(t, '沉浸氛围'),
+              _group(
+                t,
+                children: [_ambientTile(t)],
+              ),
+              const SizedBox(height: 18),
               _section(t, '护眼'),
               _group(
                 t,
@@ -151,6 +159,15 @@ class ReadingAssistantDrawer extends StatelessWidget {
                     color: t.muted.withValues(alpha: 0.14),
                   ),
                   _eyeReminderTile(context, t),
+                  if (GestureTurn.available) ...[
+                    Divider(
+                      height: 1,
+                      indent: 46,
+                      endIndent: 12,
+                      color: t.muted.withValues(alpha: 0.14),
+                    ),
+                    _eyeDistanceTile(t),
+                  ],
                 ],
               ),
             ],
@@ -160,6 +177,210 @@ class ReadingAssistantDrawer extends StatelessWidget {
       ),
     );
   }
+
+  Widget _ambientTile(ReadingTheme t) => ListenableBuilder(
+    listenable: AmbientAudio.instance,
+    builder: (context, _) {
+      final audio = AmbientAudio.instance;
+      final label = AmbientAudio.labelFor(settings.ambientScene);
+      final volPct = (settings.ambientVolume * 100).round();
+      final rem = audio.remainingMinutes;
+      final String subtitle;
+      if (!settings.ambientEnabled) {
+        subtitle = '已关闭';
+      } else if (audio.loading) {
+        subtitle = '$label · 准备中…';
+      } else {
+        subtitle = rem != null
+            ? '$label · $volPct% · 剩 $rem 分'
+            : '$label · $volPct%';
+      }
+
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            dense: true,
+            minTileHeight: 54,
+            contentPadding: const EdgeInsets.fromLTRB(13, 1, 8, 1),
+            leading: Icon(Icons.graphic_eq_rounded, color: t.muted, size: 20),
+            title: Text(
+              '沉浸白噪音',
+              style: TextStyle(color: t.text, fontSize: 13.5),
+            ),
+            subtitle: Text(
+              subtitle,
+              style: TextStyle(color: t.muted, fontSize: 10.5, height: 1.3),
+            ),
+            trailing: Switch.adaptive(
+              value: settings.ambientEnabled,
+              onChanged: settings.setAmbientEnabled,
+            ),
+            onTap: () => settings.setAmbientEnabled(!settings.ambientEnabled),
+          ),
+          if (settings.ambientEnabled)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final scene in AmbientAudio.scenes)
+                        ChoiceChip(
+                          label: Text(
+                            scene.label,
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          selected: settings.ambientScene == scene.id,
+                          onSelected: (_) => settings.setAmbientScene(scene.id),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.volume_down_rounded,
+                        size: 16,
+                        color: t.muted,
+                      ),
+                      Expanded(
+                        child: Slider(
+                          value: settings.ambientVolume,
+                          min: 0.05,
+                          max: 1.0,
+                          onChanged: settings.setAmbientVolume,
+                        ),
+                      ),
+                      Icon(
+                        Icons.volume_up_rounded,
+                        size: 16,
+                        color: t.muted,
+                      ),
+                    ],
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final mins in ReadingSettings.ambientTimerPresets)
+                        ChoiceChip(
+                          label: Text(
+                            mins == 0 ? '不定时' : '$mins 分',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          selected: settings.ambientTimerMinutes == mins,
+                          onSelected: (_) =>
+                              settings.setAmbientTimerMinutes(mins),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget _eyeDistanceTile(ReadingTheme t) => ValueListenableBuilder<GazeStatus>(
+    valueListenable: GestureTurn.instance.gaze,
+    builder: (context, g, _) {
+      final cm = settings.eyeDistanceCm;
+      final live = g.distanceCm?.round();
+      final String subtitle;
+      if (!settings.eyeDistanceReminder) {
+        subtitle = '已关闭 · 推荐 ${ReadingSettings.recommendedEyeDistanceCm} cm';
+      } else if (live != null) {
+        subtitle = '当前约 $live cm · 低于 $cm cm 提醒';
+      } else {
+        subtitle = '低于 $cm cm 时提醒（推荐 ${ReadingSettings.recommendedEyeDistanceCm} cm）';
+      }
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            dense: true,
+            minTileHeight: 54,
+            contentPadding: const EdgeInsets.fromLTRB(13, 1, 8, 1),
+            leading: Icon(Icons.straighten_outlined, color: t.muted, size: 20),
+            title: Text(
+              '阅读距离提醒',
+              style: TextStyle(color: t.text, fontSize: 13.5),
+            ),
+            subtitle: Text(
+              subtitle,
+              style: TextStyle(color: t.muted, fontSize: 10.5, height: 1.3),
+            ),
+            trailing: Switch.adaptive(
+              value: settings.eyeDistanceReminder,
+              onChanged: settings.setEyeDistanceReminder,
+            ),
+            onTap: () =>
+                settings.setEyeDistanceReminder(!settings.eyeDistanceReminder),
+          ),
+          if (settings.eyeDistanceReminder)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        '提醒阈值 $cm cm',
+                        style: TextStyle(color: t.muted, fontSize: 11.5),
+                      ),
+                      const Spacer(),
+                      if (cm != ReadingSettings.recommendedEyeDistanceCm)
+                        GestureDetector(
+                          onTap: () => settings.setEyeDistanceCm(
+                            ReadingSettings.recommendedEyeDistanceCm,
+                          ),
+                          child: Text(
+                            '恢复推荐 ${ReadingSettings.recommendedEyeDistanceCm} cm',
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.primary,
+                              fontSize: 11,
+                            ),
+                          ),
+                        )
+                      else
+                        Text(
+                          '推荐护眼距离',
+                          style: TextStyle(color: t.muted, fontSize: 11),
+                        ),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      Text('20', style: TextStyle(color: t.muted, fontSize: 11)),
+                      Expanded(
+                        child: Slider(
+                          value: cm.toDouble(),
+                          min: 20,
+                          max: 45,
+                          divisions: 25,
+                          onChanged: (v) => settings.setEyeDistanceCm(v.round()),
+                        ),
+                      ),
+                      Text('45', style: TextStyle(color: t.muted, fontSize: 11)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+      );
+    },
+  );
 
   Widget _eyeFilterTile(ReadingTheme t) {
     final pct = ((settings.eyeCareStrength - 0.15) / (0.85 - 0.15) * 100)

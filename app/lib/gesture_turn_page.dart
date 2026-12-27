@@ -60,9 +60,9 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
   }
 
   Future<void> _start() async {
-    final failed = await GestureTurn.instance.start(_effectiveConfig());
+    final failed = await GestureTurn.instance.start('test', _effectiveConfig());
     if (!mounted) {
-      if (failed == null) unawaited(GestureTurn.instance.stop());
+      if (failed == null) unawaited(GestureTurn.instance.stop('test'));
       return;
     }
     setState(() {
@@ -154,7 +154,7 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
     GestureTurn.instance.last.removeListener(_onTrigger);
     GestureTurn.instance.gaze.removeListener(_onGazeSample);
     widget.settings.removeListener(_onConfigChanged);
-    if (_started) unawaited(GestureTurn.instance.stop());
+    if (_started) unawaited(GestureTurn.instance.stop('test'));
     super.dispose();
   }
 
@@ -358,15 +358,6 @@ class _GestureTurnPageState extends State<GestureTurnPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                '“他合上书卷，目光落在这一页的最后一行字上。”',
-                style: TextStyle(
-                  color: t.text.withValues(alpha: 0.85),
-                  fontSize: 13.5,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 8),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [

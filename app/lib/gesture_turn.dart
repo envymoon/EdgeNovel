@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// Real-time eye-gaze projection onto the portrait screen (Face ID iPhone only).
+/// Real-time eye-gaze projection & physical screen distance (Face ID iPhone).
 class GazeStatus {
   final bool face;
   final bool depthSupported;
@@ -11,6 +11,7 @@ class GazeStatus {
   final double rawY;
   final double progress;
   final bool armed;
+  final double? distanceCm;
 
   const GazeStatus({
     this.face = false,
@@ -21,12 +22,13 @@ class GazeStatus {
     this.rawY = 0.5,
     this.progress = 0.0,
     this.armed = true,
+    this.distanceCm,
   });
 }
 
-/// 视线翻页（实验）: TrueDepth infrared eye-gaze tracking on Face ID iPhones
-/// (AppDelegate.swift, GestureWatch). Runs only while the reader or test page
-/// asks for it; nothing is saved or uploaded.
+/// 视线翻页 / 阅读距离提醒: TrueDepth infrared tracking on Face ID iPhones
+/// (AppDelegate.swift, GestureWatch). Uses named owners (`reader`, `test`) so
+/// overlapping lifecycles never leak or prematurely pause the session.
 class GestureTurn {
   GestureTurn._() {
     _channel.setMethodCallHandler((call) async {
@@ -50,6 +52,7 @@ class GestureTurn {
             rawY: (m['gazeRawY'] as num? ?? 0.5).toDouble(),
             progress: (m['gazeProgress'] as num? ?? 0.0).toDouble(),
             armed: m['gazeArmed'] != false,
+            distanceCm: face ? (m['distanceCm'] as num?)?.toDouble() : null,
           );
       }
     });
@@ -63,31 +66,31 @@ class GestureTurn {
       !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   final _listeners = <VoidCallback>{};
+  final _owners = <String>{};
 
   /// Timestamp of the latest bottom-gaze page-turn trigger.
   final last = ValueNotifier<DateTime?>(null);
 
-  /// Latest eye-gaze projection onto the portrait screen.
+  /// Latest eye-gaze projection & eye-to-screen distance.
   final gaze = ValueNotifier<GazeStatus>(const GazeStatus());
 
-  var _users = 0;
-
-  /// Start tracking with [config]; returns an error reason or null.
-  Future<String?> start(Map<String, int> config) async {
+  /// Start tracking for [owner] with [config]; returns an error reason or null.
+  Future<String?> start(String owner, Map<String, int> config) async {
     if (!available) return '此设备暂不支持';
-    _users++;
+    final wasEmpty = _owners.isEmpty;
+    _owners.add(owner);
     try {
       await _channel.invokeMethod('start', config);
       return null;
     } on PlatformException catch (e) {
-      _users--;
+      if (wasEmpty) _owners.remove(owner);
       return e.message ?? '相机打不开';
     }
   }
 
   /// Push updated calibration / threshold settings to the running tracker.
   Future<void> watch(Map<String, int> config) async {
-    if (_users == 0) return;
+    if (_owners.isEmpty) return;
     try {
       await _channel.invokeMethod('watch', config);
     } on PlatformException {
@@ -95,11 +98,10 @@ class GestureTurn {
     }
   }
 
-  /// One user is done; the TrueDepth session stops when none is left.
-  Future<void> stop() async {
-    if (_users == 0) return;
-    _users--;
-    if (_users > 0) return;
+  /// Release [owner]; the TrueDepth session stops when no owners remain.
+  Future<void> stop(String owner) async {
+    if (!_owners.remove(owner)) return;
+    if (_owners.isNotEmpty) return;
     gaze.value = const GazeStatus();
     try {
       await _channel.invokeMethod('stop');
