@@ -856,12 +856,7 @@ final class GestureWatch: NSObject, ARSessionDelegate {
   var channel: FlutterMethodChannel?
 
   private let depth = ARFaceTrackingConfiguration.isSupported
-  private lazy var arSession: ARSession = {
-    let s = ARSession()
-    s.delegate = self
-    s.delegateQueue = queue
-    return s
-  }()
+  private var arSession: ARSession?
   private var arRunning = false
   private let queue = DispatchQueue(label: "novel.gesture")
   private var wanted = false
@@ -942,10 +937,7 @@ final class GestureWatch: NSObject, ARSessionDelegate {
       queue.async {
         self.wanted = false
         self.stopWatchdog()
-        if self.arRunning {
-          self.arSession.pause()
-          self.arRunning = false
-        }
+        self.teardownSession()
       }
       result(nil)
     default:
@@ -989,13 +981,23 @@ final class GestureWatch: NSObject, ARSessionDelegate {
     }
   }
 
+  private func teardownSession() {
+    arSession?.delegate = nil
+    arSession?.pause()
+    arSession = nil
+    arRunning = false
+  }
+
   private func begin(forceRestart: Bool = false) -> String? {
     guard wanted else { return nil }
-    let healthy = arRunning && !forceRestart && Date().timeIntervalSince(lastFrameAt) < 2.0
+    let healthy =
+      arRunning && arSession != nil && !forceRestart
+      && Date().timeIntervalSince(lastFrameAt) < 2.0
     if healthy {
       startWatchdog()
       return nil
     }
+    teardownSession()
     resetState()
     let config = ARFaceTrackingConfiguration()
     config.maximumNumberOfTrackedFaces = 1
@@ -1005,8 +1007,12 @@ final class GestureWatch: NSObject, ARSessionDelegate {
     }) {
       config.videoFormat = slow
     }
+    let session = ARSession()
+    session.delegate = self
+    session.delegateQueue = queue
+    arSession = session
     lastFrameAt = Date()
-    arSession.run(config, options: [.resetTracking])
+    session.run(config, options: [.resetTracking, .removeExistingAnchors])
     arRunning = true
     startWatchdog()
     return nil
@@ -1018,10 +1024,10 @@ final class GestureWatch: NSObject, ARSessionDelegate {
     timer.schedule(deadline: .now() + 2.5, repeating: 2.0)
     timer.setEventHandler { [weak self] in
       guard let self = self, self.wanted else { return }
-      let stale = !self.arRunning || Date().timeIntervalSince(self.lastFrameAt) > 3.5
+      let stale =
+        !self.arRunning || self.arSession == nil
+        || Date().timeIntervalSince(self.lastFrameAt) > 3.5
       if stale {
-        self.arSession.pause()
-        self.arRunning = false
         _ = self.begin(forceRestart: true)
       }
     }
@@ -1048,7 +1054,7 @@ final class GestureWatch: NSObject, ARSessionDelegate {
   }
 
   func session(_ session: ARSession, didUpdate frame: ARFrame) {
-    guard #available(iOS 15.0, *), arRunning else { return }
+    guard #available(iOS 15.0, *), arRunning, session === arSession else { return }
     let now = Date()
     lastFrameAt = now
     failRetries = 0
@@ -1072,7 +1078,8 @@ final class GestureWatch: NSObject, ARSessionDelegate {
   }
 
   func session(_ session: ARSession, didFailWithError error: Error) {
-    arRunning = false
+    guard session === arSession else { return }
+    teardownSession()
     gazeProgress = 0
     gazeEnteredAt = nil
     gazeLostAt = nil
@@ -1086,7 +1093,8 @@ final class GestureWatch: NSObject, ARSessionDelegate {
   }
 
   func sessionWasInterrupted(_ session: ARSession) {
-    arRunning = false
+    guard session === arSession else { return }
+    teardownSession()
     smoothedDistCm = nil
     gazeProgress = 0
     gazeEnteredAt = nil

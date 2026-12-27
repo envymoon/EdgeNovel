@@ -19,7 +19,7 @@ Future<void> _say(String method, Object? arguments) => TestDefaultBinaryMessenge
     );
 
 void main() {
-  testWidgets('the page runs the camera, shows what it saw, and saves the picks', (
+  testWidgets('the gaze test page runs TrueDepth, shows triggers, and saves settings', (
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
@@ -32,7 +32,6 @@ void main() {
     });
     GestureTurn.instance; // installs its handler
     final settings = ReadingSettings();
-    // Tall enough for every row.
     tester.view.physicalSize = const Size(800, 1800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -43,36 +42,26 @@ void main() {
     await tester.pump();
     expect(calls, ['start']);
 
-    await _say('seen', {'face': true, 'hand': false});
-    await _say('gesture', 'nod');
+    await _say('seen', {
+      'face': true,
+      'depth': true,
+      'gazeX': 0.55,
+      'gazeY': 0.88,
+      'gazeRawY': 0.65,
+      'gazeProgress': 0.5,
+      'gazeArmed': true,
+    });
+    await _say('gesture', 'gazeBottom');
     await tester.pump();
-    // Shown in the box, besides its own row in the list.
-    expect(find.text('点头'), findsNWidgets(2));
-    expect(find.text('脸 ✓   手 —'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 3));
-    expect(find.text('点头'), findsOneWidget);
+    expect(find.text('已触发翻页（第 1 次）'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('已触发翻页（第 1 次）'), findsNothing);
 
     await tester.tap(find.byType(Switch).first);
     await tester.pump();
     expect(settings.gestureTurn, isTrue);
 
-    // A wave switched on turns forward; it can be made to turn back.
-    final wave = find.ancestor(
-      of: find.text('向右挥手'),
-      matching: find.byType(ListTile),
-    );
-    await tester.tap(find.descendant(of: wave, matching: find.byType(Switch)));
-    await tester.pump();
-    expect(settings.gestureActions['swipeRight'], 1);
-    await tester.tap(find.descendant(of: wave, matching: find.text('上一页')));
-    await tester.pump();
-    expect(settings.gestureActions['swipeRight'], -1);
-    await tester.tap(find.descendant(of: wave, matching: find.byType(Switch)));
-    await tester.pump();
-    expect(settings.gestureActions.containsKey('swipeRight'), isFalse);
-
     await tester.pumpWidget(const SizedBox());
-    // Each change is sent while it runs.
     expect(calls.toSet(), {'start', 'watch', 'stop'});
     expect(calls.first, 'start');
     expect(calls.last, 'stop');

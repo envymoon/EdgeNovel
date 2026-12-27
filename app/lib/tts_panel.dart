@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart' hide Text;
 
+import 'ai_page.dart';
+import 'ambient_audio.dart';
 import 'app_localizations.dart';
 import 'background_task_bar.dart';
 import 'bloom.dart';
@@ -52,6 +54,8 @@ class _TtsPanelState extends State<TtsPanel> {
   bool _spoken = false;
   int _bytes = 0;
   (int?, int) _shown = (null, -1);
+  bool _voicesExpanded = false;
+  bool _ambientExpanded = false;
 
   @override
   void initState() {
@@ -61,6 +65,7 @@ class _TtsPanelState extends State<TtsPanel> {
     widget.reader.addListener(_onReader);
     unawaited(_load());
     unawaited(_checkVoice());
+    unawaited(AmbientAudio.instance.check());
   }
 
   @override
@@ -134,6 +139,7 @@ class _TtsPanelState extends State<TtsPanel> {
       widget.settings,
       widget.tts,
       TtsPrepare.instance,
+      AmbientAudio.instance,
     ]),
     builder: (context, _) {
       final t = widget.settings.theme;
@@ -270,23 +276,57 @@ class _TtsPanelState extends State<TtsPanel> {
                     ],
                   ),
                 if (!needAiVoice) ...[
-                  const SizedBox(height: 18),
-                  Text('音色', style: label),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final v in _voices)
-                        ChoiceChip(
-                          label: Text(v.label),
-                          selected: widget.settings.ttsLocalVoice == v.id,
-                          onSelected: (_) =>
-                              widget.settings.setTtsLocalVoice(v.id),
-                        ),
-                    ],
+                  const SizedBox(height: 12),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () =>
+                        setState(() => _voicesExpanded = !_voicesExpanded),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        children: [
+                          Text('音色', style: label),
+                          const Spacer(),
+                          Text(
+                            _voices
+                                    .where(
+                                      (v) =>
+                                          v.id == widget.settings.ttsLocalVoice,
+                                    )
+                                    .map((v) => v.label)
+                                    .firstOrNull ??
+                                widget.settings.ttsLocalVoice,
+                            style: TextStyle(color: t.muted, fontSize: 13.5),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            _voicesExpanded
+                                ? Icons.expand_less
+                                : Icons.expand_more,
+                            color: t.muted,
+                            size: 20,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 18),
+                  if (_voicesExpanded) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final v in _voices)
+                          ChoiceChip(
+                            label: Text(v.label),
+                            selected: widget.settings.ttsLocalVoice == v.id,
+                            onSelected: (_) =>
+                                widget.settings.setTtsLocalVoice(v.id),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 14),
                   Text('同时合成', style: label),
                   const SizedBox(height: 8),
                   Wrap(
@@ -347,6 +387,8 @@ class _TtsPanelState extends State<TtsPanel> {
                       ),
                     ),
                   ),
+                Divider(height: 20, color: t.outline),
+                _ambientSection(t, label),
               ],
             ),
           ),
@@ -354,4 +396,149 @@ class _TtsPanelState extends State<TtsPanel> {
       );
     },
   );
+
+  Widget _ambientSection(ReadingTheme t, TextStyle label) {
+    final s = widget.settings;
+    final audio = AmbientAudio.instance;
+
+    if (!audio.installed) {
+      if (audio.downloading) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: BloomProgress(
+            label: '正在下载白噪音音效包',
+            value: audio.downloadProgress,
+            color: t.muted,
+            textColor: t.text,
+            trailing: TextButton(
+              onPressed: audio.pauseDownload,
+              child: const Text('暂停'),
+            ),
+          ),
+        );
+      }
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text('白噪音', style: label),
+        subtitle: Text(
+          '9 种自然实录 · 约 23 MB（按需下载）',
+          style: TextStyle(color: t.muted, fontSize: 12),
+        ),
+        trailing: TextButton(
+          onPressed: () {
+            final nav = Navigator.of(context);
+            nav.pop();
+            nav.push(
+              MaterialPageRoute(
+                builder: (_) => AiPage(settings: widget.settings),
+              ),
+            );
+          },
+          child: const Text('去下载'),
+        ),
+      );
+    }
+
+    final sceneLabel = AmbientAudio.labelFor(s.ambientScene);
+    final volPct = (s.ambientVolume * 100).round();
+    final rem = audio.remainingMinutes;
+    final String statusText;
+    if (!s.ambientEnabled) {
+      statusText = '已关闭';
+    } else if (audio.loading) {
+      statusText = '$sceneLabel · 准备中…';
+    } else {
+      statusText = rem != null
+          ? '$sceneLabel · $volPct% · 剩 $rem 分'
+          : '$sceneLabel · $volPct%';
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text('白噪音', style: label),
+          subtitle: Text(
+            statusText,
+            style: TextStyle(color: t.muted, fontSize: 12),
+          ),
+          trailing: Switch.adaptive(
+            value: s.ambientEnabled,
+            onChanged: s.setAmbientEnabled,
+          ),
+          onTap: () => s.setAmbientEnabled(!s.ambientEnabled),
+        ),
+        if (s.ambientEnabled) ...[
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => setState(() => _ambientExpanded = !_ambientExpanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Text('场景', style: TextStyle(color: t.text, fontSize: 14)),
+                  const Spacer(),
+                  Text(
+                    sceneLabel,
+                    style: TextStyle(color: t.muted, fontSize: 13.5),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    _ambientExpanded ? Icons.expand_less : Icons.expand_more,
+                    color: t.muted,
+                    size: 20,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_ambientExpanded) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final scene in AmbientAudio.scenes)
+                  ChoiceChip(
+                    label: Text(scene.label),
+                    selected: s.ambientScene == scene.id,
+                    onSelected: (_) => s.setAmbientScene(scene.id),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Icon(Icons.volume_down_rounded, size: 18, color: t.muted),
+              Expanded(
+                child: Slider(
+                  value: s.ambientVolume,
+                  min: 0.05,
+                  max: 1.0,
+                  onChanged: s.setAmbientVolume,
+                ),
+              ),
+              Icon(Icons.volume_up_rounded, size: 18, color: t.muted),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final mins in ReadingSettings.ambientTimerPresets)
+                ChoiceChip(
+                  label: Text(mins == 0 ? '不定时' : '$mins 分'),
+                  visualDensity: VisualDensity.compact,
+                  selected: s.ambientTimerMinutes == mins,
+                  onSelected: (_) => s.setAmbientTimerMinutes(mins),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
+      ],
+    );
+  }
 }

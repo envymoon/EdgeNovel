@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter/material.dart' hide Text;
 
 import 'ai_cache_page.dart';
+import 'ambient_audio.dart';
 import 'app_localizations.dart';
 import 'ai_runtime_page.dart';
 import 'bloom.dart';
@@ -129,6 +130,7 @@ class _AiPageState extends State<AiPage> {
 
   Future<void> _refresh() async {
     final s = await aiStatus();
+    unawaited(AmbientAudio.instance.check());
     final ts = AppPlatformSupport.hasAiVoice ? await ttsStatus() : null;
     final img = await imageStatus();
     final imgPending = await pendingDownloadBytes(img.dir, imageModelFiles);
@@ -887,6 +889,37 @@ class _AiPageState extends State<AiPage> {
                               : null,
                         ),
                       ],
+                      ListenableBuilder(
+                        listenable: AmbientAudio.instance,
+                        builder: (context, _) {
+                          final amb = AmbientAudio.instance;
+                          return _item(
+                            t,
+                            ok: amb.installed,
+                            title: '白噪音音效包',
+                            subtitle: _withPending(
+                              amb.installed
+                                  ? '已安装 · 9 种自然实录 · ${_size(amb.installedBytes)}'
+                                  : '9 种自然实录 · 约 23 MB',
+                              amb.pendingBytes,
+                            ),
+                            progress: amb.downloadProgress,
+                            progressText: amb.downloading ? '正在下载' : null,
+                            error: amb.downloadError,
+                            onDownload: () => unawaited(amb.install()),
+                            downloadLabel: amb.pendingBytes > 0 ? '继续' : '下载',
+                            hasPendingDownload: amb.pendingBytes > 0,
+                            onPause: amb.downloading ? amb.pauseDownload : null,
+                            onCancel: () => unawaited(amb.cancelDownload()),
+                            onDelete: amb.installed
+                                ? () => _delete('白噪音音效包', () async {
+                                    widget.settings.setAmbientEnabled(false);
+                                    await amb.remove();
+                                  })
+                                : null,
+                          );
+                        },
+                      ),
                       const SizedBox(height: 8),
                       ListTile(
                         contentPadding: EdgeInsets.zero,

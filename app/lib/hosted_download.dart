@@ -127,6 +127,23 @@ const lightVoiceFiles = [
 
 const lightVoiceFolder = 'kokoro';
 
+const _ambientRelease =
+    'github.com/envymoon/EdgeNovel/releases/download/ambient-pack-1';
+
+/// Nine real-world nature & study ambient MP3 loops (~23 MB), downloaded on
+/// demand into `<support>/ambient/pack/`.
+const ambientPackZip = HostedFile(
+  'Zhiyue-Ambient-Pack-v1.zip',
+  24011710,
+  'fbe705ba5982a299e8534fc6e4af63129e15b127d65c1348b014e2652bd52d2a',
+  [
+    'https://$_ambientRelease/Zhiyue-Ambient-Pack-v1.zip',
+    'https://ghfast.top/https://$_ambientRelease/Zhiyue-Ambient-Pack-v1.zip',
+  ],
+);
+
+const ambientPackFolder = 'pack';
+
 /// Where the light voice lives in the voice dir [ttsDir].
 String lightVoiceDir(String ttsDir) => _join(ttsDir, lightVoiceFolder);
 
@@ -200,18 +217,19 @@ Future<void> discardHostedDownload(String dir, List<HostedFile> files) async {
   }
 }
 
-/// Downloads an engine [zip] and unpacks it into [dir]/[folder].
+/// Downloads an engine or asset [zip] and unpacks it into [dir]/[folder].
 Future<void> downloadEngineZip(
   String dir,
   HostedFile zip,
   String folder,
-  void Function(double) onProgress,
-) async {
-  final transfer = ResumableFileDownload();
+  void Function(double) onProgress, {
+  ResumableFileDownload? transfer,
+}) async {
+  final dl = transfer ?? ResumableFileDownload();
   final file = await _fetch(
     dir,
     zip,
-    transfer,
+    dl,
     (got) => onProgress(got / zip.bytes),
   );
   try {

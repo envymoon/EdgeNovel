@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'ai_runtime_page.dart';
+import 'ambient_audio.dart';
 import 'background_task_bar.dart';
 import 'data_guard.dart';
 import 'dictionary.dart';
@@ -93,6 +94,7 @@ Future<void> main() async {
   await ShelfCategories.instance.initialize();
   await EasterEggEngine.instance.ensureLoaded();
   await Dictionary.instance.check();
+  await AmbientAudio.instance.check();
   await AiRuntimeSettings.instance.initialize(
     deviceStatus: services.deviceStatus,
   );
