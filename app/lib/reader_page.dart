@@ -1698,7 +1698,7 @@ class _ReaderPageState extends State<ReaderPage> {
                             final String label;
                             if (!g.face || !g.tracking) {
                               dotColor = const Color(0xFFD08A3E);
-                              label = '未对准面容';
+                              label = '未对准或环境过暗';
                             } else if (charging) {
                               dotColor = accent;
                               label = '即将翻页';

@@ -292,7 +292,7 @@ const _english = <String, String>{
   '正在启动面容追踪…': 'Starting Face ID tracking…',
   '请正对屏幕以追踪视线': 'Face the screen to track gaze',
   '命中页底 · 正在充能翻页…': 'Bottom reached — turning soon…',
-  '未对准面容': 'Face not aligned',
+  '未对准或环境过暗': 'Face not aligned or too dark',
   '即将翻页': 'Turning page',
   '视线追踪中': 'Gaze active',
   '沉浸氛围': 'Ambience',
